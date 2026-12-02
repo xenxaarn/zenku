@@ -48,6 +48,22 @@ The result boots from one `build/os.iso` image on either firmware path.
 |:---:|:---:|:---:|
 | ![Zenku shell](docs/screenshots/shell.png) | ![Process scheduling](docs/screenshots/scheduler.png) | ![Filesystem and devices](docs/screenshots/filesystem.png) |
 
+### Desktop
+
+The userland compositor with its neutral dark theme, launcher, and core apps:
+
+| Desktop | Launcher | Terminal |
+|:---:|:---:|:---:|
+| ![Zenku desktop](docs/screenshots/desktop.png) | ![Launcher menu](docs/screenshots/launcher.png) | ![Terminal](docs/screenshots/terminal.png) |
+
+| Files | Text Editor | Calculator |
+|:---:|:---:|:---:|
+| ![Files](docs/screenshots/files.png) | ![Text Editor](docs/screenshots/editor.png) | ![Calculator](docs/screenshots/calculator.png) |
+
+| Settings | About | Light theme |
+|:---:|:---:|:---:|
+| ![Settings](docs/screenshots/settings.png) | ![About Zenku](docs/screenshots/about.png) | ![Light theme](docs/screenshots/light-theme.png) |
+
 ## Architecture
 
 ```
