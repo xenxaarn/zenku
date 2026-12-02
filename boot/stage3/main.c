@@ -84,6 +84,35 @@ static void stage3_fail(unsigned code, const char *message)
     cpu_halt();
 }
 
+/* Dump boot_params without printf: a shift-only hex printer plus serial_puts,
+ * so this reports even if kvprintf itself is the faulting path. */
+static void put_hex64(uint64_t value)
+{
+    static const char hex[] = "0123456789abcdef";
+    char buf[16];
+
+    for (int i = 0; i < 16; i++) {
+        buf[15 - i] = hex[value & 0xF];
+        value >>= 4;
+    }
+    for (int i = 0; i < 16; i++) {
+        serial_putc(buf[i]);
+    }
+}
+
+static void dump_boot_params(const struct boot_params *bp)
+{
+    serial_puts("stage3: bp magic=");
+    put_hex64(bp->magic);
+    serial_puts(" ver=");
+    put_hex64(bp->version);
+    serial_puts(" initrd=");
+    put_hex64(bp->initrd_addr);
+    serial_puts(" size=");
+    put_hex64(bp->initrd_size);
+    serial_puts("\n");
+}
+
 static int mem_bdev_read(struct bdev *dev, uint64_t block, void *buf,
                          uint32_t count)
 {
@@ -365,6 +394,7 @@ void stage3_main(struct boot_params *bp)
     if (!bp || bp->magic != BOOT_PARAMS_MAGIC) {
         stage3_fail(EXIT_MOUNT, "bad boot_params magic");
     }
+    dump_boot_params(bp);
     kprintf("stage3: boot_params v%u, initrd 0x%llx (%llu bytes)\n",
             bp->version, bp->initrd_addr, bp->initrd_size);
 

@@ -69,12 +69,22 @@ static void emit_number(struct fmt *f)
     const char *digits = f->upper ? digits_upper : digits_lower;
     int digits_len;
 
+    /* Base 16 uses shifts and base 10 uses division by a compile-time
+     * constant, so the boot printf path never contains a variable div
+     * instruction (which some virtualized/emulated CPUs mishandle). */
     if (v == 0) {
         buf[n++] = '0';
     }
-    while (v) {
-        buf[n++] = digits[v % f->base];
-        v /= f->base;
+    if (f->base == 16) {
+        while (v) {
+            buf[n++] = digits[v & 0xF];
+            v >>= 4;
+        }
+    } else {
+        while (v) {
+            buf[n++] = digits[(unsigned)(v % 10u)];
+            v /= 10u;
+        }
     }
     digits_len = n;
 
