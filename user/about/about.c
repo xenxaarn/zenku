@@ -55,9 +55,9 @@ static void paint(struct gui_window *win, const struct gui_palette *pal)
 
     big_text(win, 26, 24, "Zenku", 3, pal->bg);
     gui_text(win, 30, 64, "Desktop Foundation", pal->bg);
-    gui_text(win, win->width - 82, 26, "0.3.0", pal->bg);
+    gui_text(win, win->width - 82, 26, "0.5.0", pal->bg);
 
-    info_row(win, 28, 118, 150, "Version", "0.3.0", pal);
+    info_row(win, 28, 118, 150, "Version", "0.5.0", pal);
     info_row(win, 28, 150, 150, "Kernel", "Thunder", pal);
     info_row(win, 28, 182, 150, "Compositor", "userland wm", pal);
     info_row(win, 28, 214, 150, "Apps",

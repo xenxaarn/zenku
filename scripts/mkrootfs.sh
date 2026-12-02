@@ -14,6 +14,7 @@ SIZE_MIB=${3:-32}
 INIT=${4:-}
 BINDIR=${5:-}
 WALL=${6:-}
+ICONS=${7:-}
 MKE2FS=${MKE2FS:-mke2fs}
 
 [ -f "$KERNEL" ] || { echo "mkrootfs: missing kernel: $KERNEL" >&2; exit 1; }
@@ -50,6 +51,12 @@ if [ -n "$WALL" ]; then
     mkdir -p "$STAGE/usr/share/wallpapers"
     cp "$WALL" "$STAGE/usr/share/wallpapers/default.wall"
     chmod 644 "$STAGE/usr/share/wallpapers/default.wall"
+fi
+if [ -n "$ICONS" ]; then
+    [ -f "$ICONS" ] || { echo "mkrootfs: missing icon pack: $ICONS" >&2; exit 1; }
+    mkdir -p "$STAGE/usr/share/icons"
+    cp "$ICONS" "$STAGE/usr/share/icons/zenku.icons"
+    chmod 644 "$STAGE/usr/share/icons/zenku.icons"
 fi
 cat > "$STAGE/README" <<'EOF'
 Zenku root filesystem.

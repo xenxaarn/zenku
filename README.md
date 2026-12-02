@@ -37,7 +37,7 @@ The result boots from one `build/os.iso` image on either firmware path.
 | **Processes** | Per-process address spaces, COW `fork`, `execve`, blocking `wait4`, `brk`, `mmap`/`munmap`, guarded stacks, 100 Hz round-robin. |
 | **Storage** | Read-only ext2 root plus a writable ext2 volume at `/data`, discovered through PCI/AHCI or legacy PATA, with MBR/GPT parsing, a POSIX-style VFS, devfs, and 4 KiB pipes with `EAGAIN`, `EPIPE`, and EOF. |
 | **Userland** | Freestanding libc, shared `crt0`, `/init`, `/bin/sh` with pipelines and `>`/`>>` redirection, coreutils including `mkdir`, `rm`, `touch`, `sync`, and `poweroff`, plus a shared GUI toolkit (`libgui`). |
-| **Desktop** | Userland compositor `wm`, started automatically at boot, with a launcher, taskbar, and clock; core apps (`term`, `files`, `edit`, `calc`, `settings`, `about`); neutral dark/light themes, wallpaper, drag/resize/close chrome, and a 60 Hz dirty-rect blit path. The kernel draws only a minimal boot splash and a boot console that stays reachable over serial. |
+| **Desktop** | Userland compositor `wm`, started automatically at boot, with an icon launcher, a dock that pins the core apps, and a clock; core apps (`term`, `files`, `edit`, `calc`, `settings`, `about`); neutral dark/light themes, wallpaper, drag/resize/close chrome, and a 60 Hz dirty-rect blit path that repaints only a moved window's area. The kernel draws only a minimal boot splash and a boot console that stays reachable over serial. |
 | **IPC** | Named shared-memory objects, a window request/event protocol over inherited pipes, `/dev/input` event queues with `poll`, pseudo-terminals for `term`, `ioctl`, and `clock_gettime`. |
 | **Firmware** | ACPI RSDP/FADT discovery on both paths; S5 poweroff with FADT, 8042, and PCI reset fallbacks. |
 | **Verification** | Native string/ext2/writer tests plus BIOS, UEFI, fault, input, serial, filesystem, storage-persistence, syscall, process, shell, and desktop QEMU suites. |
@@ -221,17 +221,21 @@ no command needed. The kernel console remains available over serial, and
 typing `stop` there returns the screen to it (the compositor can also be
 closed from inside with `Esc`).
 
-`wm` draws the wallpaper and a taskbar with a launcher, task list, and CMOS
-clock. The launcher opens the core apps — **Terminal** (`term`, a
+`wm` draws the wallpaper and a dock with a menu button, the pinned app icons,
+and a CMOS clock. The menu opens a grid of app icons — **Terminal** (`term`, a
 pseudo-terminal shell), **Files** (directory browser that opens text files in
 the editor), **Text Editor** (`edit`, Ctrl+S saves through the VFS),
 **Calculator**, **Settings** (theme picker plus system summary), and **About
-Zenku**. Drag a title bar to move a window, drag the bottom-right grip to
-resize it, and use the close button in the title bar. The launcher's theme
-row — or Settings — switches between the neutral dark and light palettes; every
-connected client repaints from the same palette. The compositor keeps a 60 Hz
-dirty-rect blit path, and the kernel stops drawing its own cursor and console
-once `wm` owns the framebuffer.
+Zenku** — plus a theme toggle. The dock pins all six apps: clicking an icon
+launches it, or focuses it if it is already open, and an open app shows a
+highlighted slot. Icons are packed from the Fluent icon theme at build time
+(see `third_party/fluent-icons/`). Drag a title bar to move a window, drag the
+bottom-right grip to resize it, and use the close button in the title bar;
+dragging repaints only the moved window's old and new area. The menu's theme
+toggle — or Settings — switches between the neutral dark and light palettes;
+every connected client repaints from the same palette. The compositor keeps a
+60 Hz dirty-rect blit path, and the kernel stops drawing its own cursor and
+console once `wm` owns the framebuffer.
 
 ## Repository layout
 
@@ -244,7 +248,7 @@ lib/         freestanding string and kernel I/O helpers
 libc/        userland C library and syscall ABI
 user/        crt0, init, shell, coreutils, wm compositor, term, files, edit,
              calc, settings, about, libgui
-assets/      source wallpaper artwork
+assets/      source wallpaper artwork and app icon PNGs
 include/     kernel and boot ABI headers, including the window/input ABI
 linker/      kernel, stage3, and user linker scripts
 scripts/     build, image, rootfs, data-disk, QEMU, and test tooling

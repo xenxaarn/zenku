@@ -332,12 +332,12 @@ def main():
                  wall != (18, 32, 54), str(wall))
         vm.check("panel is dark", px(desktop, 500, 760) == PANEL_DARK)
 
-        vm.click(66, 746)
+        vm.click(26, 746)
         menu = vm.shot("02-launcher")
-        vm.check("launcher menu opens", px(menu, 160, 520) == MENU_BG)
+        vm.check("launcher menu opens", px(menu, 150, 705) == MENU_BG)
 
-        # Menu rows are 30px tall under a 6px pad: Terminal is row 0.
-        vm.click(66, 516)
+        # Launcher is a 3-column icon grid; Terminal is the first cell.
+        vm.click(41, 595)
         time.sleep(1.5)
         term = vm.shot("03-terminal")
         vm.check("terminal window opens", px(term, 300, 300) == TERM_BG)
@@ -350,8 +350,8 @@ def main():
         vm.check("terminal shows ls output",
                  region_changed(term, ls, 80, 70, 320, 270))
 
-        vm.click(66, 746)
-        vm.click(66, 666)  # "About Zenku" is menu row 5
+        vm.click(26, 746)
+        vm.click(133, 641)  # About Zenku: grid row 1, col 2
         time.sleep(1.0)
         about = vm.shot("05-about")
         header = px(about, 300, 120)
@@ -373,8 +373,8 @@ def main():
         closed = vm.shot("07-close")
         vm.check("window closes", px(closed, 300, 180) == TERM_BG)
 
-        vm.click(66, 746)
-        vm.click(66, 696)  # "Theme: ..." is the last menu row
+        vm.click(26, 746)
+        vm.click(41, 687)  # theme toggle: grid row 2, col 0
         time.sleep(0.8)
         theme = vm.shot("08-light-theme")
         vm.check("theme switches to light", px(theme, 500, 760) == PANEL_LIGHT)

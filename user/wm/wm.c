@@ -87,9 +87,13 @@ static const struct wm_app g_apps[] = {
 };
 
 #define APP_COUNT ((int)(sizeof(g_apps) / sizeof(g_apps[0])))
-#define MENU_ROW  30
-#define MENU_PAD  6
-#define MENU_W    204
+/* Launcher is a grid of app icons; the last cell toggles the theme. */
+#define MENU_COLS  3
+#define MENU_CELL  46
+#define MENU_PAD   8
+#define MENU_ITEMS (APP_COUNT + 1)
+#define MENU_ROWS  ((MENU_ITEMS + MENU_COLS - 1) / MENU_COLS)
+#define MENU_ICON  APP_COUNT   /* "view-app-grid" icon in the pack */
 
 struct screen {
     struct zenku_fb_info info;
@@ -117,6 +121,7 @@ struct wm_window {
     int w;
     int h;
     int z;
+    int app;   /* launcher app index, or -1 for client-created windows */
     char title[ZENKU_WIN_TITLE];
     unsigned char reqbuf[WM_REQ_MAX];
     int reqlen;
@@ -134,6 +139,17 @@ static int g_wall_w;
 static int g_wall_h;
 static unsigned long g_wall_bytes;
 static bool g_wall_ready;
+/* Precomputed source-column and source-row maps, so the wallpaper blit needs
+ * no per-pixel division (the drag path relies on it being cheap). */
+static int *g_wall_sx;
+static int *g_wall_sy;
+
+/* App icons, packed RGBA and indexed in the launcher's app order. */
+static unsigned char *g_icons;
+static int g_icon_count;
+static int g_icon_w;
+static int g_icon_h;
+static bool g_icons_ready;
 
 static unsigned int g_saved[CURSOR_W * CURSOR_H];
 static int g_cursor_x;
@@ -168,7 +184,7 @@ static uint8_t g_extended;
 static unsigned int g_buttons;
 
 static int spawn_client(const char *path, const char *arg, const char *title,
-                        int w, int h);
+                        int w, int h, int app);
 static void apply_theme(int theme);
 
 static void print(const char *s)
@@ -376,6 +392,147 @@ static void load_wallpaper(void)
         g_wall_ready = true;
     }
     sys_close(fd);
+
+    /* Build the scale maps once; the compositor blits the same wallpaper
+     * repeatedly while dragging a window. */
+    if (g_wall_ready) {
+        int width = (int)g_scr.info.width;
+        int height = (int)g_scr.info.height;
+
+        g_wall_sx = (int *)sys_mmap(0, (unsigned long)width * sizeof(int),
+                                    PROT_READ | PROT_WRITE,
+                                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        g_wall_sy = (int *)sys_mmap(0, (unsigned long)height * sizeof(int),
+                                    PROT_READ | PROT_WRITE,
+                                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (g_wall_sx == MAP_FAILED || g_wall_sy == MAP_FAILED) {
+            g_wall_sx = 0;
+            g_wall_sy = 0;
+            return;
+        }
+        for (int x = 0; x < width; x++) {
+            g_wall_sx[x] = x * g_wall_w / width;
+        }
+        for (int y = 0; y < height; y++) {
+            g_wall_sy[y] = y * g_wall_h / height;
+        }
+    }
+}
+
+static void load_icons(void)
+{
+    unsigned char header[14];
+    unsigned char *p = header;
+    int fd;
+    unsigned int left;
+
+    fd = (int)sys_open("/usr/share/icons/zenku.icons", O_RDONLY);
+    if (fd < 0) {
+        return;
+    }
+    left = sizeof(header);
+    while (left > 0) {
+        long n = sys_read(fd, p, left);
+
+        if (n <= 0) {
+            sys_close(fd);
+            return;
+        }
+        p += n;
+        left -= (unsigned int)n;
+    }
+    if (memcmp(header, "ZICO", 4) != 0 || header[4] != 1 || header[5] != 0) {
+        sys_close(fd);
+        return;
+    }
+    g_icon_count = (int)header[6] | ((int)header[7] << 8);
+    g_icon_w = (int)header[8] | ((int)header[9] << 8);
+    g_icon_h = (int)header[10] | ((int)header[11] << 8);
+    if (g_icon_count <= 0 || g_icon_w <= 0 || g_icon_h <= 0) {
+        sys_close(fd);
+        return;
+    }
+
+    {
+        unsigned long bytes = (unsigned long)g_icon_count *
+                              (unsigned long)g_icon_w *
+                              (unsigned long)g_icon_h * 4ul;
+        unsigned char *image = (unsigned char *)sys_mmap(
+            0, bytes, PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+        if (image == MAP_FAILED) {
+            sys_close(fd);
+            return;
+        }
+        p = image;
+        left = (unsigned int)bytes;
+        while (left > 0) {
+            long n = sys_read(fd, p, left);
+
+            if (n <= 0) {
+                sys_close(fd);
+                return;
+            }
+            p += n;
+            left -= (unsigned int)n;
+        }
+        g_icons = image;
+        g_icons_ready = true;
+    }
+    sys_close(fd);
+}
+
+/* Blend RGBA icon `index` onto the framebuffer at (x, y). */
+static void draw_icon(int index, int x, int y)
+{
+    const unsigned char *src;
+
+    if (!g_icons_ready || index < 0 || index >= g_icon_count) {
+        return;
+    }
+    src = g_icons +
+          (unsigned long)index * (unsigned long)g_icon_w *
+          (unsigned long)g_icon_h * 4ul;
+
+    for (int row = 0; row < g_icon_h; row++) {
+        int py = y + row;
+
+        if (py < g_clip_y0 || py >= g_clip_y1) {
+            continue;
+        }
+        for (int col = 0; col < g_icon_w; col++) {
+            int px = x + col;
+            const unsigned char *p;
+            unsigned int a;
+            unsigned int *dst;
+
+            if (px < g_clip_x0 || px >= g_clip_x1) {
+                continue;
+            }
+            p = src + ((unsigned long)row * (unsigned long)g_icon_w +
+                       (unsigned long)col) * 4ul;
+            a = p[3];
+            if (a == 0) {
+                continue;
+            }
+            dst = &g_scr.pixels[(unsigned long)py *
+                                (unsigned long)g_scr.pitch_px + px];
+            if (a == 255) {
+                *dst = pack((p[0] << 16) | (p[1] << 8) | p[2]);
+            } else {
+                unsigned int d = *dst;
+                unsigned int dr = (d >> 16) & 0xFF;
+                unsigned int dg = (d >> 8) & 0xFF;
+                unsigned int db = d & 0xFF;
+                unsigned int r = (p[0] * a + dr * (255 - a)) / 255;
+                unsigned int g = (p[1] * a + dg * (255 - a)) / 255;
+                unsigned int b = (p[2] * a + db * (255 - a)) / 255;
+
+                *dst = pack((r << 16) | (g << 8) | b);
+            }
+        }
+    }
 }
 
 static void wallpaper(int x, int y, int w, int h)
@@ -413,14 +570,16 @@ static void wallpaper(int x, int y, int w, int h)
             }
         }
         for (int row = y0; row < y1; row++) {
-            int sy = row * g_wall_h / height;
+            int sy = g_wall_sy ? g_wall_sy[row]
+                               : row * g_wall_h / height;
             const unsigned char *src = g_wall +
                 (unsigned long)sy * (unsigned long)g_wall_w * 3;
             unsigned int *dst = g_scr.pixels +
                 (unsigned long)row * (unsigned long)g_scr.pitch_px + x0;
 
             for (int col = x0; col < x1; col++) {
-                int sx = col * g_wall_w / width;
+                int sx = g_wall_sx ? g_wall_sx[col]
+                                   : col * g_wall_w / width;
                 const unsigned char *p = src + (unsigned long)sx * 3;
                 unsigned long off = (unsigned long)(p - g_wall);
                 unsigned int rgb;
@@ -698,6 +857,24 @@ static void panel_clock(char *out)
     }
 }
 
+/* Slot of the most recently focused window for app `index`, or -1. */
+static int app_slot(int index)
+{
+    int best = -1;
+
+    sort_windows();
+    for (int i = 0; i < window_order_count; i++) {
+        int slot = window_order[i];
+
+        if (g_windows[slot].app == index) {
+            best = slot;
+        }
+    }
+    return best;
+}
+
+#define DOCK_SLOT 36
+
 static void draw_panel(void)
 {
     const struct theme *t = theme();
@@ -705,41 +882,43 @@ static void draw_panel(void)
     int sh = (int)g_scr.info.height;
     int py = sh - WM_PANEL_H;
     char clock_text[8];
-    int task_x;
+    int x;
 
     fill(0, py, sw, WM_PANEL_H, t->panel);
     fill(0, py, sw, 1, t->panel_line);
     fill(0, py + WM_PANEL_H - 1, sw, 1, t->panel_line);
 
     /* launcher button */
-    fill(10, py + 8, 112, 28, g_menu_open ? t->panel_alt : t->panel);
-    fill(18, py + 14, 14, 16, t->accent);
-    fill(21, py + 17, 8, 10, t->panel);
-    text(40, py + 14, "ZENKU", t->text);
-
-    /* task list */
-    task_x = 134;
-    sort_windows();
-    for (int i = 0; i < window_order_count && task_x < sw - 100; i++) {
-        struct wm_window *w = &g_windows[window_order[i]];
-        int tw = 150;
-
-        if (task_x + tw > sw - 110) {
-            tw = sw - 110 - task_x;
-        }
-        if (tw < 40) {
-            break;
-        }
-        fill(task_x, py + 8, tw - 6, 28,
-             w->focused ? t->title_active : t->panel_alt);
-        if (w->focused) {
-            fill(task_x, py + 8, 2, 28, t->accent);
-        }
-        text_n(task_x + 10, py + 14, w->title, (tw - 24) / 8, t->text);
-        task_x += tw;
+    x = 10;
+    fill(x, py + 8, DOCK_SLOT - 4, 28, g_menu_open ? t->panel_alt : t->panel);
+    if (g_icons_ready && MENU_ICON < g_icon_count) {
+        draw_icon(MENU_ICON, x + 4, py + 10);
+    } else {
+        fill(x + 8, py + 14, 14, 14, t->accent);
     }
 
-    /* clock and status */
+    /* pinned apps: launch or focus, highlighted while open */
+    x = 10 + DOCK_SLOT;
+    for (int i = 0; i < APP_COUNT; i++) {
+        int slot = app_slot(i);
+        int open = slot >= 0;
+        int focused = open && g_windows[slot].focused;
+
+        fill(x, py + 8, DOCK_SLOT - 4, 28,
+             focused ? t->title_active : (open ? t->panel_alt : t->panel));
+        if (g_icons_ready && i < g_icon_count) {
+            draw_icon(i, x + 4, py + 10);
+        } else {
+            fill(x + 8, py + 14, 14, 14, t->accent_soft);
+        }
+        if (open) {
+            fill(x + 8, py + 34, DOCK_SLOT - 20, 2,
+                 focused ? t->accent : t->dim);
+        }
+        x += DOCK_SLOT;
+    }
+
+    /* clock */
     panel_clock(clock_text);
     fill(sw - 78, py + 8, 68, 28, t->panel_alt);
     text(sw - 70, py + 14, clock_text, t->text);
@@ -751,32 +930,50 @@ static void draw_menu(void)
     const struct theme *t = theme();
     int sh = (int)g_scr.info.height;
     int mx = 10;
-    int mh = (APP_COUNT + 1) * MENU_ROW + MENU_PAD * 2;
+    int mw = MENU_COLS * MENU_CELL + MENU_PAD * 2;
+    int mh = MENU_ROWS * MENU_CELL + MENU_PAD * 2;
     int my = sh - WM_PANEL_H - mh - 6;
 
     if (!g_menu_open) {
         return;
     }
-    fill(mx, my, MENU_W, mh, t->panel_alt);
-    fill(mx, my, MENU_W, 2, t->accent);
-    fill(mx, my + mh - 1, MENU_W, 1, t->edge);
-    fill(mx + MENU_W - 1, my, 1, mh, t->edge);
+    fill(mx + 3, my + 4, mw, mh, t->shadow);
+    fill(mx, my, mw, mh, t->panel_alt);
+    fill(mx, my, mw, 2, t->accent);
+    fill(mx, my + mh - 1, mw, 1, t->edge);
+    fill(mx + mw - 1, my, 1, mh, t->edge);
 
-    for (int i = 0; i < APP_COUNT; i++) {
-        int iy = my + MENU_PAD + i * MENU_ROW;
+    for (int i = 0; i < MENU_ITEMS; i++) {
+        int col = i % MENU_COLS;
+        int row = i / MENU_COLS;
+        int cx = mx + MENU_PAD + col * MENU_CELL;
+        int cy = my + MENU_PAD + row * MENU_CELL;
 
-        fill(mx + 12, iy + 8, 14, 14, t->accent_soft);
-        fill(mx + 14, iy + 10, 10, 10, t->panel_alt);
-        text(mx + 36, iy + 7, g_apps[i].title, t->text);
-    }
+        if (i < APP_COUNT) {
+            if (g_icons_ready && i < g_icon_count) {
+                draw_icon(i, cx + (MENU_CELL - 24) / 2,
+                          cy + (MENU_CELL - 24) / 2);
+            } else {
+                fill(cx + 16, cy + 16, 14, 14, t->accent_soft);
+            }
+        } else {
+            /* Theme toggle: a half-filled disc, light on the right. */
+            int cxr = cx + MENU_CELL / 2;
+            int cyr = cy + MENU_CELL / 2;
+            int r = 11;
 
-    {
-        int iy = my + MENU_PAD + APP_COUNT * MENU_ROW;
+            for (int yy = -r; yy <= r; yy++) {
+                for (int xx = -r; xx <= r; xx++) {
+                    if (xx * xx + yy * yy <= r * r) {
+                        unsigned int c = xx >= 0 ? t->text : t->dim;
 
-        fill(mx + 12, iy + 8, 14, 14, t->accent);
-        fill(mx + 15, iy + 11, 8, 8, t->panel_alt);
-        text(mx + 36, iy + 7, g_theme ? "Theme: Light" : "Theme: Dark",
-             t->text);
+                        g_scr.pixels[(unsigned long)(cyr + yy) *
+                                     (unsigned long)g_scr.pitch_px +
+                                     (cxr + xx)] = pack(c);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1167,7 +1364,7 @@ static void handle_request(int slot, const struct zenku_win_req *req)
             ww = 520;
             wh = 360;
         }
-        spawn_client(line, arg, title, ww, wh);
+        spawn_client(line, arg, title, ww, wh, -1);
         repaint();
         break;
     }
@@ -1216,7 +1413,7 @@ static void pump_requests(int slot)
 }
 
 static int spawn_client(const char *path, const char *arg, const char *title,
-                        int w, int h)
+                        int w, int h, int app)
 {
     int slot = -1;
     int req_pipe[2];
@@ -1275,6 +1472,7 @@ static int spawn_client(const char *path, const char *arg, const char *title,
     g_windows[slot].h = h;
     g_windows[slot].x = 70 + (slot * 48) % 260;
     g_windows[slot].y = 70 + (slot * 36) % 180;
+    g_windows[slot].app = app;
     strncpy(g_windows[slot].title, title, sizeof(g_windows[slot].title) - 1);
     clamp_window(&g_windows[slot]);
     notify(title);
@@ -1299,17 +1497,24 @@ static void apply_theme(int theme)
 static void menu_click(int mx, int my)
 {
     int sh = (int)g_scr.info.height;
-    int mh = (APP_COUNT + 1) * MENU_ROW + MENU_PAD * 2;
+    int mw = MENU_COLS * MENU_CELL + MENU_PAD * 2;
+    int mh = MENU_ROWS * MENU_CELL + MENU_PAD * 2;
+    int mx0 = 10;
     int my0 = sh - WM_PANEL_H - mh - 6;
+    int col;
+    int row;
     int item;
 
-    if (mx < 10 || mx >= 10 + MENU_W || my < my0 || my >= my0 + mh) {
+    if (mx < mx0 || mx >= mx0 + mw || my < my0 || my >= my0 + mh) {
         g_menu_open = false;
         repaint();
         return;
     }
-    item = (my - my0 - MENU_PAD) / MENU_ROW;
-    if (item < 0 || item > APP_COUNT) {
+    col = (mx - mx0 - MENU_PAD) / MENU_CELL;
+    row = (my - my0 - MENU_PAD) / MENU_CELL;
+    item = row * MENU_COLS + col;
+    if (col < 0 || col >= MENU_COLS || row < 0 || row >= MENU_ROWS ||
+        item < 0 || item >= MENU_ITEMS) {
         g_menu_open = false;
         repaint();
         return;
@@ -1317,7 +1522,7 @@ static void menu_click(int mx, int my)
     g_menu_open = false;
     if (item < APP_COUNT) {
         spawn_client(g_apps[item].path, 0, g_apps[item].title,
-                     g_apps[item].w, g_apps[item].h);
+                     g_apps[item].w, g_apps[item].h, item);
     } else {
         apply_theme(g_theme ^ 1);
     }
@@ -1326,45 +1531,36 @@ static void menu_click(int mx, int my)
 
 static void panel_click(int mx, int my)
 {
-    int sw = (int)g_scr.info.width;
     int sh = (int)g_scr.info.height;
     int py = sh - WM_PANEL_H;
 
     if (my < py) {
         return;
     }
-    if (mx >= 10 && mx < 122) {
+    /* launcher button */
+    if (mx >= 10 && mx < 10 + DOCK_SLOT) {
         g_menu_open = !g_menu_open;
         repaint();
         return;
     }
-    if (mx < 134) {
-        return;
-    }
-    if (mx >= sw - 82) {
-        return;
-    }
-
+    /* pinned apps */
     {
-        int task_x = 134;
-        int task_w = 150;
+        int x = 10 + DOCK_SLOT;
 
-        sort_windows();
-        for (int i = 0; i < window_order_count; i++) {
-            int slot = window_order[i];
-            int tw = task_w;
+        for (int i = 0; i < APP_COUNT; i++) {
+            if (mx >= x && mx < x + DOCK_SLOT - 4) {
+                int slot = app_slot(i);
 
-            if (task_x + tw > sw - 110) {
-                tw = sw - 110 - task_x;
-            }
-            if (tw < 40) {
-                break;
-            }
-            if (mx >= task_x && mx < task_x + tw - 6) {
-                focus_slot(slot, true);
+                if (slot >= 0) {
+                    focus_slot(slot, true);
+                } else {
+                    spawn_client(g_apps[i].path, 0, g_apps[i].title,
+                                 g_apps[i].w, g_apps[i].h, i);
+                    repaint();
+                }
                 return;
             }
-            task_x += tw;
+            x += DOCK_SLOT;
         }
     }
 }
@@ -1526,7 +1722,18 @@ static void mouse_motion(void)
             w->y = g_cursor_y - g_grab_dy;
             clamp_window(w);
             if (old_x != w->x || old_y != w->y) {
-                repaint();
+                int fw = window_frame_w(w);
+                int fh = window_frame_h(w);
+                int ox = old_x - WM_BORDER;
+                int oy = old_y - WM_TITLE_H;
+                int nx = w->x - WM_BORDER;
+                int ny = w->y - WM_TITLE_H;
+                int x0 = ox < nx ? ox : nx;
+                int y0 = oy < ny ? oy : ny;
+                int x1 = (ox + fw) > (nx + fw) ? ox + fw : nx + fw;
+                int y1 = (oy + fh) > (ny + fh) ? oy + fh : ny + fh;
+
+                repair(x0, y0, x1 - x0, y1 - y0);
             }
         }
         return;
@@ -1553,6 +1760,11 @@ static void mouse_motion(void)
             new_h = w->buf_h;
         }
         if (new_w != w->w || new_h != w->h) {
+            int ofx = window_frame_x(w);
+            int ofy = window_frame_y(w);
+            int ofw = window_frame_w(w);
+            int ofh = window_frame_h(w);
+
             w->w = new_w;
             w->h = new_h;
             clamp_window(w);
@@ -1563,7 +1775,18 @@ static void mouse_motion(void)
             ev.code = (unsigned int)w->w;
             ev.value = w->h;
             sys_write(w->evt_fd, &ev, sizeof(ev));
-            repaint();
+            {
+                int nfx = window_frame_x(w);
+                int nfy = window_frame_y(w);
+                int nfw = window_frame_w(w);
+                int nfh = window_frame_h(w);
+                int x0 = ofx < nfx ? ofx : nfx;
+                int y0 = ofy < nfy ? ofy : nfy;
+                int x1 = (ofx + ofw) > (nfx + nfw) ? ofx + ofw : nfx + nfw;
+                int y1 = (ofy + ofh) > (nfy + nfh) ? ofy + ofh : nfy + nfh;
+
+                repair(x0, y0, x1 - x0, y1 - y0);
+            }
         }
         return;
     }
@@ -1689,28 +1912,42 @@ static void handle_key_input(long key_fd)
     }
 }
 
+static void move_cursor(int dx, int dy)
+{
+    cursor_hide();
+    g_cursor_x += dx;
+    g_cursor_y += dy;
+    clamp_cursor();
+    cursor_show();
+    mouse_motion();
+}
+
 static void handle_mouse_input(long mouse_fd)
 {
     struct zenku_input_event ev;
+    int dx = 0;
+    int dy = 0;
 
     while (sys_read((int)mouse_fd, &ev, sizeof(ev)) == (long)sizeof(ev)) {
         if (ev.type == ZENKU_EV_REL) {
             if (ev.code == ZENKU_REL_X) {
-                cursor_hide();
-                g_cursor_x += ev.value;
-                clamp_cursor();
-                cursor_show();
-                mouse_motion();
+                dx += ev.value;
             } else if (ev.code == ZENKU_REL_Y) {
-                cursor_hide();
-                g_cursor_y += ev.value;
-                clamp_cursor();
-                cursor_show();
-                mouse_motion();
+                dy += ev.value;
             }
         } else if (ev.type == ZENKU_EV_BTN) {
+            /* Flush pending motion before a click so the hit test uses the
+             * pointer's real position, then coalesce the rest of the burst. */
+            if (dx || dy) {
+                move_cursor(dx, dy);
+                dx = 0;
+                dy = 0;
+            }
             mouse_button((int)ev.code, ev.value);
         }
+    }
+    if (dx || dy) {
+        move_cursor(dx, dy);
     }
 }
 
@@ -1763,6 +2000,7 @@ int main(long argc, char **argv)
     g_cursor_x = (int)g_scr.info.width / 2;
     g_cursor_y = (int)g_scr.info.height / 2;
     load_wallpaper();
+    load_icons();
     repaint();
     print("wm: desktop running\n");
 

@@ -96,6 +96,11 @@ ISO             := $(BUILD)/os.iso
 TEST_ISO        := $(BUILD)/test/os.iso
 WALLPAPER_PNG   := assets/wallpaper.png
 WALLPAPER       := $(BUILD)/default.wall
+ICON_PNGS       := assets/icons/terminal.png assets/icons/files.png \
+                   assets/icons/edit.png assets/icons/calc.png \
+                   assets/icons/settings.png assets/icons/about.png \
+                   assets/icons/menu.png
+ICONS           := $(BUILD)/zenku.icons
 
 STAGE3_OBJS := $(patsubst %.c,$(BUILD)/stage3/obj/%.o,$(STAGE3_CSRCS)) \
                $(patsubst %.asm,$(BUILD)/stage3/obj/%.o,$(STAGE3_ASMS))
@@ -387,6 +392,10 @@ $(WALLPAPER): $(WALLPAPER_PNG) scripts/mkwallpaper.py | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
 	python3 scripts/mkwallpaper.py $< $@
 
+$(ICONS): $(ICON_PNGS) scripts/mkicons.py | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	python3 scripts/mkicons.py $@ $(ICON_PNGS)
+
 $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_CAT_ELF) $(USER_UNAME_ELF) $(USER_LS_ELF) $(USER_WC_ELF) \
            $(USER_PS_ELF) $(USER_SLEEP_ELF) $(USER_KILL_ELF) \
@@ -396,7 +405,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
            $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
            $(USER_SETTINGS_ELF) \
-           $(WALLPAPER) scripts/mkrootfs.sh | $(BUILD)/dirs
+           $(WALLPAPER) $(ICONS) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(USER_BIN_DIR)
 	cp $(USER_ECHO_ELF) $(USER_BIN_DIR)/echo
 	cp $(USER_SH_ELF) $(USER_BIN_DIR)/sh
@@ -423,7 +432,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_EDIT_ELF) $(USER_BIN_DIR)/edit
 	cp $(USER_CALC_ELF) $(USER_BIN_DIR)/calc
 	cp $(USER_SETTINGS_ELF) $(USER_BIN_DIR)/settings
-	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 16 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER)
+	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 16 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER) $(ICONS)
 
 $(ROOTFS_TEST): $(KERNEL_TEST_ELF) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
