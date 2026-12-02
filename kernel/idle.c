@@ -24,11 +24,17 @@ void idle_poll(void)
      */
     if (fb_user_owned()) {
         /* The compositor consumes raw scancodes from /dev/input/event0, so
-         * drop the console-translated copies instead of replaying them into
-         * the shell prompt when the compositor exits. */
+         * drop the console-translated keyboard copies instead of replaying
+         * them into the shell prompt. Serial input stays with the console,
+         * so it remains usable (and the desktop stoppable) while it runs. */
         while (keyboard_pop() >= 0) {
         }
-        key = serial_poll_char();
+        /* One serial byte per pass: a queued 'stop' must be fully processed
+         * (and the desktop reaped) before the next command is handled. */
+        key = serial_key_pop();
+        if (key < 0) {
+            key = serial_poll_char();
+        }
         if (key >= 0) {
             console_input(key);
         }
@@ -53,6 +59,10 @@ void idle_poll(void)
 
     /* Drain input before repainting so a keystroke is never delayed. */
     while ((key = keyboard_pop()) >= 0) {
+        console_input(key);
+        activity = true;
+    }
+    while ((key = serial_key_pop()) >= 0) {
         console_input(key);
         activity = true;
     }

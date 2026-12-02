@@ -1,6 +1,6 @@
 # Zenku — 64-bit Unix-like Kernel & Custom Bootloader
 
-**Status:** Phase 10 complete — `v0.3.0` (userland-only desktop: compositor, core app suite, neutral dark/light themes)
+**Status:** Phase 10 complete — `v0.3.0`+ (userland-only desktop that boots straight to the compositor; core app suite; neutral dark/light themes)
 **Repository:** self-contained; all sources, build scripts, and documentation live here.
 **Plan file:** this document is the canonical project plan.
 **Target:** bootable `os.iso` for BIOS (SeaBIOS/real hardware) and UEFI (OVMF)
@@ -331,10 +331,14 @@ Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
 - **Console/tty**: VT100 subset (CSI cursor, erase, SGR 16 colors), 1000-line
   scrollback, canonical line discipline, echo, backspace, Ctrl-C line flush.
 - **Desktop**: the kernel draws only a minimal boot splash and a boot console;
-  there is no kernel desktop. Once a userland process maps `/dev/fb0` the
-  kernel cursor and console stop drawing. The `wm` compositor owns the screen,
-  receives raw input from `/dev/input`, and composites client surfaces from
-  shared memory at 60 Hz.
+  there is no kernel desktop. After `/init` finishes its self-tests the kernel
+  starts the `wm` compositor automatically, so the machine boots straight to
+  the desktop. Once `wm` maps `/dev/fb0` the kernel cursor and console stop
+  drawing; the compositor owns the screen, receives raw input from
+  `/dev/input`, and composites client surfaces from shared memory at 60 Hz.
+  The kernel console stays reachable over serial (its own RX queue, separate
+  from the keyboard), and the `stop` command terminates the desktop and
+  returns the screen to it.
 - **RTC**: CMOS BCD conversion, wall clock.
 - **Ramdisk block device**: read-only ext2 image from the boot protocol.
 
@@ -944,6 +948,10 @@ recovery-pending volumes are rejected or mounted read-only; `make check`,
 * [x] `scripts/test-wm.py`: boots the ISO, starts `wm`, and drives the launcher,
   terminal, About window, drag, close, and theme switch through the QEMU
   monitor, asserting pixels and serial markers and saving PNG review shots.
+* [x] Boot to the desktop: the kernel starts `wm` automatically after `/init`,
+  so no `wm` command is needed. A kernel console `stop` command
+  (`process_stop_current`) reclaims the screen, and serial RX has its own queue
+  so the console stays usable while the compositor owns the keyboard.
 
 **Accept:** `make test-wm` passes 12/12 repeatedly with no user page faults
 after startup; `make test`, `make test-host`, `make test-uefi`, and

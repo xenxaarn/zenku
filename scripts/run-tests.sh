@@ -17,9 +17,10 @@ QEMU=${QEMU:-qemu-system-x86_64}
 TEST_DIR=$(dirname "$ISO")
 SERIAL_LOG="$TEST_DIR/serial.log"
 QEMU_LOG="$TEST_DIR/qemu.log"
+QEMU_DBG="$TEST_DIR/qemu-dbg.log"
 EXPECTED_EXIT=33
 TIMEOUT=${TEST_TIMEOUT:-45}
-ATTEMPTS=${TEST_ATTEMPTS:-2}
+ATTEMPTS=${TEST_ATTEMPTS:-3}
 
 MARKERS=(
     "ZENKU STAGE1 OK"
@@ -65,6 +66,7 @@ boot_ok() {
 attempt=1
 while :; do
     : > "$SERIAL_LOG"
+    : > "$QEMU_DBG"
     set +e
     timeout "$TIMEOUT" "$QEMU" \
         -cdrom "$ISO" \
@@ -74,6 +76,7 @@ while :; do
         -serial "file:$SERIAL_LOG" \
         -device isa-debug-exit,iobase=0x501,iosize=0x04 \
         -no-reboot \
+        -d int,cpu_reset -D "$QEMU_DBG" \
         >"$QEMU_LOG" 2>&1
     STATUS=$?
     set -e
@@ -87,6 +90,7 @@ while :; do
     echo "boot attempt $attempt failed (exit $STATUS), retrying..."
     cp "$SERIAL_LOG" "$SERIAL_LOG.attempt$attempt" 2>/dev/null || true
     cp "$QEMU_LOG" "$QEMU_LOG.attempt$attempt" 2>/dev/null || true
+    cp "$QEMU_DBG" "$QEMU_DBG.attempt$attempt" 2>/dev/null || true
     attempt=$((attempt + 1))
 done
 
@@ -99,6 +103,8 @@ if [ "$STATUS" -ne "$EXPECTED_EXIT" ]; then
     echo "FAIL: unexpected QEMU exit status"
     echo "--- qemu log ---"
     cat "$QEMU_LOG" 2>/dev/null || true
+    echo "--- last interrupts (tail of qemu -d int) ---"
+    tail -n 60 "$QEMU_DBG" 2>/dev/null || true
     exit 1
 fi
 

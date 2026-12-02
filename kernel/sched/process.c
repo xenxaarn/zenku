@@ -662,6 +662,25 @@ void process_exit(struct regs *frame, int status)
     process_schedule(frame);
 }
 
+/*
+ * Terminate the current process from kernel context (the boot console), with
+ * no syscall frame to switch away from. The process is marked a zombie and
+ * its wait flags cleared, so the scheduler reaps it on its next pass; this is
+ * what lets the console reclaim the screen after an auto-started desktop.
+ */
+void process_stop_current(void)
+{
+    struct process *p = g_current;
+
+    if (!p || p->state == PROC_ZOMBIE) {
+        return;
+    }
+    terminate_process(p, 0);
+    p->block_io = false;
+    p->sleep_until = 0;
+    p->poll_deadline = 0;
+}
+
 int process_kill(struct regs *frame, int pid, int sig)
 {
     struct process *target;

@@ -28,7 +28,7 @@ static void serial_rx_irq(struct regs *r)
         } else if (c == 0x7F) {
             c = '\b';
         }
-        keyboard_inject(c);
+        keyboard_inject_serial(c);
     }
 }
 

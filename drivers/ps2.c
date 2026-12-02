@@ -52,6 +52,14 @@ static const char g_map_shift[128] = {
 };
 
 static volatile int g_queue[KEY_QUEUE_SIZE];
+/*
+ * Serial RX has its own queue. The compositor owns the physical keyboard once
+ * it maps /dev/fb0, so the kernel console drops keyboard scancodes then; serial
+ * input must keep flowing so the console stays usable (and stoppable).
+ */
+static volatile int g_serial_queue[KEY_QUEUE_SIZE];
+static volatile uint8_t g_serial_head;
+static volatile uint8_t g_serial_tail;
 static volatile uint8_t g_head;
 static volatile uint8_t g_tail;
 
@@ -132,6 +140,44 @@ int keyboard_pop(void)
     } else {
         key = g_queue[g_tail];
         g_tail = (uint8_t)((g_tail + 1) % KEY_QUEUE_SIZE);
+    }
+    if (flags & (1ull << 9)) {
+        __asm__ volatile("sti" : : : "memory");
+    }
+    return key;
+}
+
+void keyboard_inject_serial(int key)
+{
+    uint64_t flags;
+    uint8_t next = (uint8_t)((g_serial_head + 1) % KEY_QUEUE_SIZE);
+
+    __asm__ volatile("pushfq; pop %0; cli" : "=r"(flags) : : "memory");
+    if (next != g_serial_tail) {
+        g_serial_queue[g_serial_head] = key;
+        g_serial_head = next;
+    }
+    if (flags & (1ull << 9)) {
+        __asm__ volatile("sti" : : : "memory");
+    }
+}
+
+bool serial_key_has(void)
+{
+    return g_serial_head != g_serial_tail;
+}
+
+int serial_key_pop(void)
+{
+    int key;
+    uint64_t flags;
+
+    __asm__ volatile("pushfq; pop %0; cli" : "=r"(flags) : : "memory");
+    if (g_serial_head == g_serial_tail) {
+        key = -1;
+    } else {
+        key = g_serial_queue[g_serial_tail];
+        g_serial_tail = (uint8_t)((g_serial_tail + 1) % KEY_QUEUE_SIZE);
     }
     if (flags & (1ull << 9)) {
         __asm__ volatile("sti" : : : "memory");

@@ -78,6 +78,10 @@ void process_sleep(struct regs *frame, uint64_t ms);
  * the current process terminated itself and switched away. */
 int process_kill(struct regs *frame, int pid, int sig);
 
+/* Terminate the current process from kernel context (no syscall frame). Used
+ * by the boot console to leave an auto-started desktop. */
+void process_stop_current(void);
+
 /* Heap break. new_brk == 0 queries the current break; changes outside the
  * reserved heap region are rejected and leave the break unchanged. */
 int64_t process_brk(uint64_t new_brk);

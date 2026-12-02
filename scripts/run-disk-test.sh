@@ -72,9 +72,10 @@ boot() {
     local script=$1
 
     : > "$LOG"
+    # The desktop auto-starts; return to the kernel console before the script.
     if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
-        --wait 40 --wait-line "user: /init returned to the kernel" \
-        --serial-send "$(printf '%b' "$script")" \
+        --wait 40 --wait-line "wm: desktop running" \
+        --serial-send "$(printf 'stop\r%b' "$script")" \
         "${DRIVE_ARGS[@]}" > "$LOG" 2>&1; then
         echo "run-disk-test: probe failed ($MODE)"
         cat "$LOG"

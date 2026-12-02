@@ -218,6 +218,15 @@ void kmain(struct boot_info *bi)
         if (rc != 0) {
             kprintf("kernel: /init did not run (%d)\n", rc);
         }
+
+        /* Boot straight to the desktop. The kernel console stays reachable
+         * over serial, and 'stop' returns the screen to it. */
+        if (fb_ready()) {
+            rc = process_run("/bin/wm");
+            if (rc != 0) {
+                kprintf("kernel: desktop did not start (%d)\n", rc);
+            }
+        }
     }
 
     for (;;) {

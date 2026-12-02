@@ -37,7 +37,7 @@ The result boots from one `build/os.iso` image on either firmware path.
 | **Processes** | Per-process address spaces, COW `fork`, `execve`, blocking `wait4`, `brk`, `mmap`/`munmap`, guarded stacks, 100 Hz round-robin. |
 | **Storage** | Read-only ext2 root plus a writable ext2 volume at `/data`, discovered through PCI/AHCI or legacy PATA, with MBR/GPT parsing, a POSIX-style VFS, devfs, and 4 KiB pipes with `EAGAIN`, `EPIPE`, and EOF. |
 | **Userland** | Freestanding libc, shared `crt0`, `/init`, `/bin/sh` with pipelines and `>`/`>>` redirection, coreutils including `mkdir`, `rm`, `touch`, `sync`, and `poweroff`, plus a shared GUI toolkit (`libgui`). |
-| **Desktop** | Userland compositor `wm` with a launcher, taskbar, and clock; core apps (`term`, `files`, `edit`, `calc`, `settings`, `about`); neutral dark/light themes, wallpaper, drag/resize/close chrome, and a 60 Hz dirty-rect blit path. The kernel draws only a minimal boot splash and boot console. |
+| **Desktop** | Userland compositor `wm`, started automatically at boot, with a launcher, taskbar, and clock; core apps (`term`, `files`, `edit`, `calc`, `settings`, `about`); neutral dark/light themes, wallpaper, drag/resize/close chrome, and a 60 Hz dirty-rect blit path. The kernel draws only a minimal boot splash and a boot console that stays reachable over serial. |
 | **IPC** | Named shared-memory objects, a window request/event protocol over inherited pipes, `/dev/input` event queues with `poll`, pseudo-terminals for `term`, `ioctl`, and `clock_gettime`. |
 | **Firmware** | ACPI RSDP/FADT discovery on both paths; S5 poweroff with FADT, 8042, and PCI reset fallbacks. |
 | **Verification** | Native string/ext2/writer tests plus BIOS, UEFI, fault, input, serial, filesystem, storage-persistence, syscall, process, shell, and desktop QEMU suites. |
@@ -215,12 +215,11 @@ writable mount. The coreutils include `mkdir`, `rm`, `touch`, and `sync`.
 ### Userland desktop
 
 The desktop is entirely userland: the kernel keeps only a minimal boot splash
-and a serial/boot console. From the shell, run `wm` to hand the framebuffer to
-the compositor:
-
-```text
-sh> wm
-```
+and a boot console. After `/init` runs its boot self-tests, the kernel starts
+the compositor automatically, so the machine boots straight to the desktop —
+no command needed. The kernel console remains available over serial, and
+typing `stop` there returns the screen to it (the compositor can also be
+closed from inside with `Esc`).
 
 `wm` draws the wallpaper and a taskbar with a launcher, task list, and CMOS
 clock. The launcher opens the core apps — **Terminal** (`term`, a

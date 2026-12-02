@@ -27,4 +27,10 @@ int keyboard_pop(void);
 /* Queue a byte as if it came from the keyboard (used by serial RX). */
 void keyboard_inject(int key);
 
+/* Serial RX queue: kept separate so the compositor can own the physical
+ * keyboard without the kernel console losing serial input. */
+void keyboard_inject_serial(int key);
+bool serial_key_has(void);
+int serial_key_pop(void);
+
 #endif /* ZENKU_PS2_H */

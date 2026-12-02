@@ -786,7 +786,7 @@ static void command_run(void)
 
     if (strcmp(g_line, "help") == 0) {
         console_puts("commands: help, fetch, colors, ls, cat, stat, devtest, "
-                     "init, sh, wm, ps, mem, ticks, uptime, version, "
+                     "init, sh, wm, stop, ps, mem, ticks, uptime, version, "
                      "clear\n");
     } else if (strcmp(g_line, "fetch") == 0) {
         command_fetch();
@@ -844,6 +844,13 @@ static void command_run(void)
             }
         } else {
             console_puts("ipctest: root filesystem not mounted\n");
+        }
+    } else if (strcmp(g_line, "stop") == 0) {
+        if (process_active()) {
+            process_stop_current();
+            console_puts("desktop stopped\n");
+        } else {
+            console_puts("stop: nothing is running\n");
         }
     } else if (strcmp(g_line, "ps") == 0) {
         console_puts("  pid ppid state  name\n");
