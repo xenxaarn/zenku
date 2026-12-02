@@ -1,6 +1,8 @@
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/irq.h>
+#include <input.h>
 #include <io.h>
+#include <mouse.h>
 #include <pic.h>
 #include <ps2.h>
 #include <types.h>
@@ -11,6 +13,7 @@
 
 #define PS2_STATUS_OUTPUT 0x01
 #define PS2_STATUS_INPUT  0x02
+#define PS2_STATUS_AUX    0x20
 
 #define KEY_QUEUE_SIZE 256
 
@@ -57,6 +60,7 @@ static bool g_ctrl;
 static bool g_alt;
 static bool g_caps;
 static bool g_extended;
+static volatile bool g_drain_enabled;
 
 static bool ps2_wait_write(void)
 {
@@ -215,15 +219,11 @@ static int translate(uint8_t scancode)
     return (unsigned char)ch;
 }
 
-static void ps2_irq(struct regs *r)
+static void keyboard_byte(uint8_t scancode)
 {
-    uint8_t scancode;
-
-    (void)r;
-    if (!(inb(PS2_STATUS) & PS2_STATUS_OUTPUT)) {
-        return;
-    }
-    scancode = inb(PS2_DATA);
+    /* Deliver the raw set-1 stream to userland before the kernel console
+     * translation consumes modifiers and releases. */
+    input_push_key(scancode);
 
     /* 0xE0 is the extended-key prefix; feed it through translate(). */
     if (scancode == 0xE0) {
@@ -235,6 +235,44 @@ static void ps2_irq(struct regs *r)
     if (key >= 0) {
         queue_push(key);
     }
+}
+
+/*
+ * Drain the 8042 output buffer, dispatching each byte to the device it came
+ * from. Both IRQ1 and IRQ12 call this: a byte left unread keeps the output
+ * buffer full, and ISA IRQ edges are not replayed, so the controller would
+ * stall for good (which is exactly how the mouse used to die at boot).
+ */
+void ps2_drain(void)
+{
+    for (;;) {
+        uint8_t status = inb(PS2_STATUS);
+
+        if (!(status & PS2_STATUS_OUTPUT)) {
+            break;
+        }
+        if (status & PS2_STATUS_AUX) {
+            mouse_handle_byte(inb(PS2_DATA));
+        } else {
+            keyboard_byte(inb(PS2_DATA));
+        }
+    }
+}
+
+bool ps2_ready(void)
+{
+    return g_drain_enabled;
+}
+
+void ps2_drain_enable(void)
+{
+    g_drain_enabled = true;
+}
+
+static void ps2_irq(struct regs *r)
+{
+    (void)r;
+    ps2_drain();
 }
 
 void ps2_init(void)

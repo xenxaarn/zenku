@@ -3,6 +3,7 @@
 #include <arch/x86_64/idt.h>
 #include <compiler.h>
 #include <console.h>
+#include <devfs.h>
 #include <errno.h>
 #include <idle.h>
 #include <kio.h>
@@ -28,6 +29,7 @@
 #define USER_MMAP_BASE   0x0000600000000000ull
 #define USER_MMAP_SIZE   (1ull * 1024 * 1024 * 1024)
 
+#define MAP_SHARED     0x01
 #define MAP_FIXED      0x10
 #define MAP_ANONYMOUS  0x20
 #define PROT_WRITE     0x2
@@ -620,6 +622,8 @@ static void terminate_process(struct process *p, int status)
     p->exit_status = status;
     p->state = PROC_ZOMBIE;
 
+    devfs_process_exit(p->pid);
+
     if (p->fdt > 0) {
         vfs_fdtable_destroy(p->fdt);
         p->fdt = -1;
@@ -715,6 +719,34 @@ void process_wake_io(void)
             p->state = PROC_READY;
         }
     }
+}
+
+void process_poll_wait(struct regs *frame, uint64_t timeout_ms)
+{
+    struct process *p = g_current;
+    uint64_t hz = pit_frequency();
+
+    if (!p || !frame) {
+        return;
+    }
+    p->block_io = true;
+    if (timeout_ms == (uint64_t)-1 || timeout_ms == 0) {
+        p->poll_deadline = 0;
+        p->sleep_until = 0;
+    } else {
+        uint64_t ticks = (timeout_ms * hz + 999) / 1000;
+
+        if (ticks == 0) {
+            ticks = 1;
+        }
+        if (p->poll_deadline == 0) {
+            p->poll_deadline = pit_ticks() + ticks;
+        }
+        p->sleep_until = p->poll_deadline;
+    }
+    p->state = PROC_BLOCKED;
+    frame->rip -= 2;
+    process_schedule(frame);
 }
 
 void process_sleep(struct regs *frame, uint64_t ms)
@@ -817,12 +849,17 @@ int64_t process_brk(uint64_t new_brk)
     return (int64_t)new_brk;
 }
 
-uint64_t process_mmap(uint64_t addr, uint64_t length, int prot, int flags)
+uint64_t process_mmap(uint64_t addr, uint64_t length, int prot, int flags,
+                      int fd, uint64_t offset)
 {
     struct process *p = g_current;
     uint64_t start;
     uint64_t end;
     uint64_t page_flags = user_page_flags(prot);
+    uint64_t phys = 0;
+    bool uncached = false;
+    bool anonymous = (flags & MAP_ANONYMOUS) != 0;
+    bool shared_mem = false;
 
     if (!p || length == 0) {
         return (uint64_t)-EINVAL;
@@ -830,13 +867,35 @@ uint64_t process_mmap(uint64_t addr, uint64_t length, int prot, int flags)
     if (!page_flags) {
         return (uint64_t)-EINVAL;
     }
-    if (!(flags & MAP_ANONYMOUS)) {
-        return (uint64_t)-ENODEV;
-    }
 
     length = page_align_up(length);
     if (length == 0) {
         return (uint64_t)-EINVAL;
+    }
+
+    if (!anonymous) {
+        int rc;
+
+        if (!(flags & MAP_SHARED)) {
+            return (uint64_t)-EINVAL;
+        }
+        if (fd_is_shm(fd)) {
+            if (offset != 0 || length > fd_shm_size(fd)) {
+                return (uint64_t)-EINVAL;
+            }
+            shared_mem = true;
+        } else {
+            rc = vfs_mmap_fd(fd, length, offset, &phys, &uncached);
+            if (rc < 0) {
+                return (uint64_t)rc;
+            }
+            if (uncached) {
+                page_flags |= PTE_PCD | PTE_PWT;
+            }
+        }
+        /* The backing frames belong to another subsystem, so fork must share
+         * them directly instead of treating them as copy-on-write. */
+        page_flags |= PTE_SHARED;
     }
 
     if (flags & MAP_FIXED) {
@@ -858,7 +917,18 @@ uint64_t process_mmap(uint64_t addr, uint64_t length, int prot, int flags)
     }
 
     for (uint64_t page = start; page < end; page += PAGE_SIZE) {
-        if (!map_zero_page(page, page_flags)) {
+        bool ok;
+
+        if (anonymous) {
+            ok = map_zero_page(page, page_flags);
+        } else if (shared_mem) {
+            uint64_t frame = fd_shm_page(fd, (page - start) / PAGE_SIZE);
+
+            ok = frame && vmm_map(page, frame, page_flags) == 0;
+        } else {
+            ok = vmm_map(page, phys + (page - start), page_flags) == 0;
+        }
+        if (!ok) {
             vmm_unmap_range(start, page - start);
             return (uint64_t)-ENOMEM;
         }

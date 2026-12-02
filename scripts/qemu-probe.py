@@ -22,17 +22,18 @@ ROOT = os.path.dirname(HERE)
 
 
 def monitor(sock_path, commands, timeout=5.0):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.connect(sock_path)
-            break
-        except OSError:
-            time.sleep(0.05)
-    else:
+    def connect():
+        deadline = time.time() + max(timeout, 10.0)
+        while time.time() < deadline:
+            try:
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.connect(sock_path)
+                return s
+            except OSError:
+                time.sleep(0.05)
         raise RuntimeError("monitor socket never appeared")
 
+    s = connect()
     s.settimeout(2.0)
     # Drain the banner.
     time.sleep(0.2)
@@ -43,7 +44,16 @@ def monitor(sock_path, commands, timeout=5.0):
 
     out = []
     for cmd in commands:
-        s.sendall((cmd + "\n").encode())
+        if cmd.startswith("__sleep "):
+            time.sleep(float(cmd.split()[1]))
+            continue
+        try:
+            s.sendall((cmd + "\n").encode())
+        except OSError:
+            # Host-side socket reset; reconnect once without restarting QEMU.
+            s = connect()
+            s.settimeout(2.0)
+            s.sendall((cmd + "\n").encode())
         time.sleep(0.25)
         chunk = b""
         try:
@@ -53,6 +63,8 @@ def monitor(sock_path, commands, timeout=5.0):
                     break
                 chunk += part
         except socket.timeout:
+            pass
+        except OSError:
             pass
         text = chunk.decode("utf-8", "replace")
         # Strip readline echo/escape noise.
@@ -74,6 +86,10 @@ def main() -> int:
     ap.add_argument("--keys", default="", help="comma-separated sendkey names")
     ap.add_argument("--mouse", default="", help="relative mouse move as dx,dy")
     ap.add_argument("--click", action="store_true", help="left click after moving")
+    ap.add_argument("--action", action="append", default=[],
+                    help="scripted monitor action: mouse:DX,DY, click, rclick, "
+                         "down, up, key:NAME, sleep:SECONDS, dump:PATH, "
+                         "serial:TEXT")
     ap.add_argument("--wait-line", default="",
                     help="wait for this serial line before monitor commands")
     ap.add_argument("--serial-send", default="",
@@ -91,7 +107,10 @@ def main() -> int:
     tmp = tempfile.mkdtemp(prefix="zenku-probe-")
     sock = os.path.join(tmp, "mon.sock")
     serial = os.path.join(tmp, "serial.log")
-    serial_sock_path = os.path.join(tmp, "serial.sock") if args.serial_send else ""
+    serial_sock_path = (os.path.join(tmp, "serial.sock")
+                        if (args.serial_send or
+                            any(a.startswith("serial:") for a in args.action))
+                        else "")
     serial_arg = (f"unix:{serial_sock_path},server=on,nowait"
                   if serial_sock_path else f"file:{serial}")
 
@@ -99,13 +118,15 @@ def main() -> int:
         qemu,
         "-cdrom", iso,
         "-m", "2G",
-        "-machine", "pc",
+        "-machine", os.environ.get("ZENKU_MACHINE", "pc"),
         "-display", "none",
         "-serial", serial_arg,
         "-monitor", f"unix:{sock},server,nowait",
         "-device", "isa-debug-exit,iobase=0x501,iosize=0x04",
         "-no-reboot",
     ]
+    extra = os.environ.get("ZENKU_EXTRA", "").split()
+    qemu_args += extra
     if args.bios:
         qemu_args[1:1] = ["-bios", args.bios]
     if args.drive:
@@ -194,22 +215,69 @@ def main() -> int:
             pump(time.time() + 1.5 + 0.05 * len(lines))
         n = args.len
         cmds = []
+
+        def mouse_steps(dx, dy):
+            # Keep each PS/2 packet small enough for the 8-bit delta fields.
+            while dx or dy:
+                sx = max(-40, min(40, dx))
+                sy = max(-40, min(40, dy))
+                cmds.append(f"mouse_move {sx} {sy}")
+                cmds.append("__sleep 0.05")
+                dx -= sx
+                dy -= sy
+
         if args.keys:
             cmds += ["sendkey " + key for key in args.keys.split(",")]
         if args.mouse:
             dx, dy = args.mouse.split(",")
-            cmds.append(f"mouse_move {dx} {dy}")
+            mouse_steps(int(dx), int(dy))
         if args.click:
             cmds += ["mouse_button 1", "mouse_button 0"]
+        for action in args.action:
+            if action.startswith("mouse:"):
+                dx, dy = action[6:].split(",")
+                mouse_steps(int(dx), int(dy))
+            elif action == "click":
+                cmds += ["mouse_button 1", "__sleep 0.12", "mouse_button 0"]
+            elif action == "rclick":
+                cmds += ["mouse_button 2", "__sleep 0.12", "mouse_button 0"]
+            elif action == "down":
+                cmds.append("mouse_button 1")
+            elif action == "up":
+                cmds.append("mouse_button 0")
+            elif action.startswith("key:"):
+                cmds.append("sendkey " + action[4:])
+            elif action.startswith("keyseq:"):
+                for key in action[7:].split(","):
+                    cmds += ["sendkey " + key, "__sleep 0.08"]
+            elif action.startswith("sleep:"):
+                cmds.append("__sleep " + action[6:])
+            elif action.startswith("dump:"):
+                cmds.append("screendump " + os.path.abspath(action[5:]))
+            elif action.startswith("mon:"):
+                cmds.append(action[4:])
+            elif action.startswith("xp:"):
+                addr, ln = action[3:].split(",")
+                cmds.append(f"xp /{ln}xb {addr}")
+            elif action.startswith("serial:"):
+                text = action[7:]
+                ser.sendall((text + "\r").encode())
+                cmds.append("__sleep 0.8")
+            else:
+                raise RuntimeError("unknown action: " + action)
         if args.screendump:
             cmds.append(f"screendump {os.path.abspath(args.screendump)}")
         cmds += [
+            "info tlb",
             "info registers",
             f"x /{n}xb {args.addr}",
             f"xp /{n}xb {args.addr}",
             "info mem",
         ]
         out = monitor(sock, cmds)
+        # Drain serial output produced by the monitor commands (for example,
+        # a program that exits after a sendkey) before the VM is stopped.
+        pump(time.time() + 1.0)
     finally:
         proc.terminate()
         try:

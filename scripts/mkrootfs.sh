@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the read-only ext2 root filesystem embedded in the ISO.
 #
-#   mkrootfs.sh <kernel.elf> <out.ext2> [size-mib] [init.elf] [bin-dir]
+#   mkrootfs.sh <kernel.elf> <out.ext2> [size-mib] [init.elf] [bin-dir] [wall]
 #
 # The image is populated from a staging directory, so it contains /kernel and
 # a short README. Keep the feature set small: the Zenku ext2 reader supports
@@ -13,6 +13,7 @@ OUT=${2:?usage: mkrootfs.sh <kernel.elf> <out.ext2> [size-mib]}
 SIZE_MIB=${3:-32}
 INIT=${4:-}
 BINDIR=${5:-}
+WALL=${6:-}
 MKE2FS=${MKE2FS:-mke2fs}
 
 [ -f "$KERNEL" ] || { echo "mkrootfs: missing kernel: $KERNEL" >&2; exit 1; }
@@ -44,6 +45,12 @@ if [ -n "$BINDIR" ]; then
 fi
 mkdir -p "$STAGE/etc"
 mkdir -p "$STAGE/data"
+if [ -n "$WALL" ]; then
+    [ -f "$WALL" ] || { echo "mkrootfs: missing wallpaper: $WALL" >&2; exit 1; }
+    mkdir -p "$STAGE/usr/share/wallpapers"
+    cp "$WALL" "$STAGE/usr/share/wallpapers/default.wall"
+    chmod 644 "$STAGE/usr/share/wallpapers/default.wall"
+fi
 cat > "$STAGE/README" <<'EOF'
 Zenku root filesystem.
 

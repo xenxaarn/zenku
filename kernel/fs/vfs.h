@@ -70,6 +70,19 @@ bool fd_is_console(int fd);
 /* Create a non-blocking pipe; fds[0] is the read end, fds[1] the write end. */
 int vfs_pipe(int fds[2]);
 
+/* Named shared memory. create returns a mapping-capable fd; open attaches to
+ * an existing object by name. */
+int vfs_shm_create(const char *name, size_t name_len, size_t size);
+int vfs_shm_open(const char *name, size_t name_len);
+bool fd_is_shm(int fd);
+size_t fd_shm_size(int fd);
+uint64_t fd_shm_page(int fd, uint64_t index);
+
+/* Pseudo-terminal pair; fds[0] is the master, fds[1] the slave. */
+int vfs_pty_pair(int fds[2]);
+bool fd_is_pty(int fd);
+bool fd_is_pty_master(int fd);
+
 /* File descriptor tables. Table 0 belongs to the kernel console; each
  * process owns (and inherits on fork) its own table. */
 int vfs_fdtable_create(void);
@@ -90,6 +103,12 @@ int vfs_unlink(const char *path);
 int vfs_truncate(const char *path, uint64_t size);
 int fd_fsync(int fd);
 int vfs_sync(void);
+
+/* Device-backed operations. */
+int vfs_ioctl(int fd, unsigned long request, void *arg);
+int vfs_mmap_fd(int fd, uint64_t length, uint64_t offset, uint64_t *phys,
+                bool *uncached);
+short vfs_poll(int fd, short events);
 
 /* Resolve a path against the active process's current directory. */
 int vfs_resolve(const char *path, char *out, size_t cap);

@@ -1,6 +1,6 @@
 # Zenku — 64-bit Unix-like Kernel & Custom Bootloader
 
-**Status:** Phase 9 complete — `v0.2.0` (persistent storage: AHCI/PATA, writable ext2 `/data`)
+**Status:** Phase 10 complete — `v0.3.0` (userland desktop: compositor, terminal, themeable windows)
 **Repository:** self-contained; all sources, build scripts, and documentation live here.
 **Plan file:** this document is the canonical project plan.
 **Target:** bootable `os.iso` for BIOS (SeaBIOS/real hardware) and UEFI (OVMF)
@@ -263,10 +263,16 @@ magic/version before touching any field.
   - rejects unknown incompatible feature bits, supports 64-bit size fields
     read-only;
   - stage3 uses a memory `blockdev`, kernel uses the ramdisk at `initrd_addr`.
-- `/dev`: devfs nodes for `console`, `tty0`, `ttyS0`, `null`, `zero`.
+- `/dev`: devfs nodes for `console`, `tty0`, `ttyS0`, `null`, `zero`, `fb0`
+  (mmap plus `FBIO_GET_INFO` ioctl), and the `/dev/input/event0` /
+  `/dev/input/mouse0` event queues with `poll`.
 - pipefs: 4 KiB ring buffers, blocking readers/writers, `EPIPE` on closed read
   end, `dup2` support for the shell.
-- Writes to ext2 return `EROFS`; `/dev` and pipes are writable.
+- Named shared-memory objects (`shm.c`): up to 16 objects of 8 MiB, mapped
+  `MAP_SHARED`, reference-counted until the last descriptor closes.
+- Pseudo-terminals (`pty.c`): a master/slave pair with line discipline, echo,
+  erase, Ctrl-C/Ctrl-D, and output buffering for the terminal client.
+- Writes to ext2 return `EROFS`; `/dev`, pipes, shm, and pty are writable.
 
 **Scheduler / process (`kernel/sched`, `kernel/exec`)**
 - `struct task`: pid/ppid, state, trap frame pointer, 16 KiB kernel stack,
@@ -285,7 +291,9 @@ magic/version before touching any field.
 - `SYSCALL`: `rax` = number, args `rdi, rsi, rdx, r10, r8, r9`, result in
   `rax`; errors as `-errno` (Linux convention). Entry does `swapgs`, switches
   to the per-CPU kernel stack, and builds the same trap frame as the
-  interrupt gates; return is `sysretq` with the reordered GDT selectors.
+  interrupt gates. Return uses `iretq` from that frame: `sysretq` takes the
+  return RIP/RFLAGS from `rcx`/`r11` and would clobber those registers when
+  resuming a timer-preempted process.
 - `int 0x80`: the same register and error convention, retained as a
   compatibility gate. Args are validated and user pointers copied via
   usercopy, which wraps `stac`/`clac` for SMAP.
@@ -300,9 +308,12 @@ magic/version before touching any field.
 | 8 | `lseek` | 63 | `uname` |
 | 9/11 | `mmap`/`munmap` | 83/84 | `chdir`/`getcwd` |
 | 12 | `brk` | 217 | `getdents64` |
-| 16 | `ioctl` | 35 | `nanosleep` |
+| 176 | `ioctl` | 35 | `nanosleep` |
 | 22 | `pipe` | 39 | `getpid` |
 | 32/33 | `dup`/`dup2` | 110 | `getppid` |
+| 177 | `poll` | 179 | `shm_create` |
+| 178 | `clock_gettime` | 180 | `openpty` |
+| 181 | `shm_open` | | |
 
 Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
 `sys_reboot`, `sys_poweroff` (ACPI/`isa-debug-exit` in test builds).
@@ -319,9 +330,10 @@ Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
   8×16 embedded public-domain VGA font.
 - **Console/tty**: VT100 subset (CSI cursor, erase, SGR 16 colors), 1000-line
   scrollback, canonical line discipline, echo, backspace, Ctrl-C line flush.
-- **Desktop**: wallpaper, top bar (name, uptime, RTC clock, task count), one
-  terminal window with title/close/drag, taskbar, software mouse cursor, dirty
-  rectangle redraw at 60 Hz.
+- **Desktop**: the kernel keeps a boot-splash and console fallback, but once a
+  userland process maps `/dev/fb0` the kernel cursor and desktop stop drawing.
+  The `wm` compositor owns the screen, receives raw input from `/dev/input`,
+  and composites client surfaces from shared memory at 60 Hz.
 - **RTC**: CMOS BCD conversion, wall clock.
 - **Ramdisk block device**: read-only ext2 image from the boot protocol.
 
@@ -333,6 +345,8 @@ Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
 /bin/sh      line editor, quotes, builtins (cd, exit, help, pwd, clear)
 /bin/ls /bin/cat /bin/echo /bin/pwd /bin/ps /bin/kill
 /bin/sleep /bin/uname /bin/clear /bin/wc /bin/head
+/bin/wm /bin/term /bin/about /bin/ipctest
+/usr/share/wallpapers/default.wall
 /etc/motd
 ```
 
@@ -341,8 +355,16 @@ Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
 * Static non-PIE ELF at `0x400000`, linked with `linker/user.ld`.
 * Shell supports pipelines (`|`), input/output redirection (`<`, `>`), and
   background execution is intentionally omitted.
-* GUI is kernel-owned in v1 (no userland window protocol); the shell and all
-  programs render into the terminal window.
+* `wm` is a userland compositor. Clients (`term`, `about`) link against
+  `user/libgui`, inherit the request/event pipes on fds 3 and 4, create a
+  named shm surface, and draw into it. The shared ABI lives in
+  `include/zenku_abi.h`; `libgui` supplies fills, gradients, frames, text, and
+  the dark/light palette.
+* The kernel framebuffer is a normal device (`/dev/fb0` with mmap and
+  `ioctl`), so the window system is not kernel-owned. Running `wm` from the
+  shell takes ownership; exiting it returns the console.
+* `term` runs `sh` on the slave side of a pseudo-terminal, so pipelines,
+  redirection, and coreutils behave as they do on the serial console.
 
 ---
 
@@ -592,6 +614,7 @@ zenku/
 | `make run` | QEMU graphical boot |
 | `make debug` | QEMU `-s -S` + GDB script |
 | `make test` | headless boot + integration tests |
+| `make test-wm` | userland desktop end-to-end, writes review screenshots |
 | `make test-disk` | storage persistence and failure-path boots |
 | `make test-host` | native string/mem, ext2, and writer unit tests |
 | `make size` | size report per component |
@@ -882,6 +905,37 @@ reboot; the read-only root and both firmware boot paths are unchanged.
 recovery-pending volumes are rejected or mounted read-only; `make check`,
 `make test`, `make test-uefi`, `make test-fs`, and `make test-sh` stay green.
 
+### Phase 10 — Userland desktop (≈3 sessions) — COMPLETE
+
+* [x] Device and IPC surface for a window system: `/dev/fb0` with mmap and
+  `FBIO_GET_INFO`, `/dev/input/event0` and `/dev/input/mouse0` event queues,
+  `poll`, `ioctl`, `clock_gettime`, named shm objects, and pseudo-terminals.
+* [x] Shared window ABI (`include/zenku_abi.h`): clients inherit a request
+  pipe on fd 3 and an event pipe on fd 4, create a named shm surface, and send
+  `CREATE`/`COMMIT`/`DESTROY`/`SET_TITLE`. The compositor replies with
+  configure, damage, focus, pointer, button, key, close, and theme events.
+* [x] `wm` compositor: wallpaper decode and scaling, top bar, launcher,
+  taskbar, window chrome, z-order/focus, drag/resize/close, software cursor,
+  dark/light themes, and a 60 Hz dirty-rect blit path.
+* [x] `libgui` client toolkit: shared-surface setup, clipped fill/frame/
+  gradient/text, palette lookup, and formatting helpers, plus the shared 8×16
+  font.
+* [x] `term` terminal client: ANSI SGR/clear/erase handling, scrollback, and a
+  `sh` child on a pseudo-terminal so pipelines and coreutils keep working.
+* [x] `about` client with responsive reflow, and `ipctest` for the shm/pty/
+  input syscall surface.
+* [x] Kernel fixes required by preemptive GUI clients: `iretq` syscall return
+  so `rcx`/`r11` survive timer preemption, PS/2 AUX drain and PIT safety net,
+  framebuffer-owner tracking, and concise user page-fault reports.
+* [x] `scripts/test-wm.py`: boots the ISO, starts `wm`, and drives the launcher,
+  terminal, About window, drag, close, and theme switch through the QEMU
+  monitor, asserting pixels and serial markers and saving PNG review shots.
+
+**Accept:** `make test-wm` passes 12/12 repeatedly with no user page faults
+after startup; `make test`, `make test-host`, `make test-uefi`, and
+`make test-sh` stay green; the desktop is usable with only the mouse and
+keyboard and survives preemption stress.
+
 ---
 
 ## 7. Test strategy
@@ -902,6 +956,17 @@ recovery-pending volumes are rejected or mounted read-only; `make check`,
 - Userland tests piped over serial (`printf 'ls\ncat /etc/motd\nexit\n' | …`),
   shell output and shutdown marker checked by `scripts/run-tests.sh`.
 - Failure artifacts: serial log, `-d int,cpu_reset` log, QEMU screendump.
+
+**Desktop integration (`make test-wm`)**
+- Boots the ISO headless with a monitor socket, waits for `/init`, types `wm`,
+  and waits for the `wm: desktop running` marker.
+- Drives the launcher, terminal `ls` output, About window, title-bar drag,
+  close, and light-theme switch with monitor `sendkey`/`mouse_move`/`mouse_button`
+  commands, checking pixel colors and sampled regions after each step.
+- Saves numbered PNG screenshots for review and asserts the compositor is
+  still alive with no post-startup user page faults.
+- Monitor and serial sockets reconnect once on a host-side reset so a flaky
+  socket does not fail the guest run.
 
 **Boot matrix**
 - SeaBIOS, `-m 512M` and `-m 2G`, `-smp 1`.
@@ -945,8 +1010,9 @@ recovery-pending volumes are rejected or mounted read-only; `make check`,
 | Higher-half kernel at `0xFFFFFFFF80000000` | `linker/kernel.ld`, stage3/UEFI page tables, `kernel/mm/vmm.c` |
 | Frame allocator + paging | `kernel/mm/pmm.c`, `kernel/mm/vmm.c` |
 | IDT, exceptions, hardware IRQs, PIT | `kernel/arch/x86_64/idt.c`, `isr.asm`, `irq.c`, `drivers/pit.c` |
-| PS/2 keyboard + mouse | `drivers/ps2.c`, `drivers/mouse.c` |
-| VESA LFB + graphical desktop | `kernel/fb.c`, `boot/stage2/vbe.asm`, `kernel/desktop.c` |
+| PS/2 keyboard + mouse | `drivers/ps2.c`, `drivers/mouse.c`, `kernel/input.c` |
+| VESA LFB + userland desktop | `kernel/fb.c`, `boot/stage2/vbe.asm`, `kernel/fs/devfs.c`, `user/wm/`, `user/libgui/` |
+| Window protocol, shm, pty | `include/zenku_abi.h`, `kernel/fs/shm.c`, `kernel/fs/pty.c`, `kernel/fs/vfs.c`, `kernel/syscall/syscall.c` |
 | Serial COM1 logging | `drivers/serial.c`, used from stage1 onward |
 | Preemptive round-robin scheduler | `kernel/sched/process.c`, `kernel/arch/x86_64/isr.asm` frame return |
 | User ELF from ext2 | `fs/ext2.c`, `kernel/exec/loader.c`, `kernel/sched/process.c` |

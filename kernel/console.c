@@ -830,7 +830,8 @@ static void command_run(void)
 
     if (strcmp(g_line, "help") == 0) {
         console_puts("commands: help, fetch, colors, ls, cat, stat, devtest, "
-                     "init, sh, ps, mem, ticks, uptime, version, clear\n");
+                     "init, sh, wm, ps, mem, ticks, uptime, version, "
+                     "clear\n");
     } else if (strcmp(g_line, "fetch") == 0) {
         command_fetch();
     } else if (strncmp(g_line, "ls", 2) == 0 &&
@@ -871,6 +872,22 @@ static void command_run(void)
             }
         } else {
             console_puts("sh: root filesystem not mounted\n");
+        }
+    } else if (strcmp(g_line, "wm") == 0) {
+        if (vfs_ready()) {
+            if (process_run("/bin/wm") != 0) {
+                console_puts("wm: cannot start /bin/wm\n");
+            }
+        } else {
+            console_puts("wm: root filesystem not mounted\n");
+        }
+    } else if (strcmp(g_line, "ipctest") == 0) {
+        if (vfs_ready()) {
+            if (process_run("/bin/ipctest") != 0) {
+                console_puts("ipctest: cannot start /bin/ipctest\n");
+            }
+        } else {
+            console_puts("ipctest: root filesystem not mounted\n");
         }
     } else if (strcmp(g_line, "ps") == 0) {
         console_puts("  pid ppid state  name\n");

@@ -60,7 +60,7 @@ USER_CFLAGS := \
   -std=gnu11 -O2 -g -Wall -Wextra \
   -ffreestanding -fno-pie -fno-stack-protector -fno-builtin \
   -mno-sse -mno-mmx -mno-80387 -mno-avx \
-  -Ilibc/include
+  -Ilibc/include -Iinclude -Iuser/libgui
 
 # QEMU
 QEMU_MEMORY   ?= 2G

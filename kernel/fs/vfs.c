@@ -4,10 +4,13 @@
 #include <ext2_write.h>
 #include <kio.h>
 #include <pipe.h>
+#include <pty.h>
 #include <ramdisk.h>
+#include <shm.h>
 #include <string.h>
 #include <types.h>
 #include <vfs.h>
+#include <zenku_abi.h>
 
 #define DEVFS_DIR_INO 0x0FFF
 
@@ -28,6 +31,8 @@ enum fd_kind {
     FD_EXT2,
     FD_DEV,
     FD_PIPE,
+    FD_SHM,
+    FD_PTY,
 };
 
 struct fd_slot {
@@ -37,6 +42,9 @@ struct fd_slot {
     const struct devfs_ops *dev;
     struct pipe *pipe;
     bool pipe_write_end;
+    struct shm_object *shm;
+    struct pty *pty;
+    bool pty_master;
     bool writable;
     struct ext2_fs *fs;
     uint64_t offset;
@@ -62,10 +70,19 @@ static bool is_dev_root(const char *path)
     return strcmp(path, "/dev") == 0 || strcmp(path, "/dev/") == 0;
 }
 
-/* Extract the device name from "/dev/<name>"; reject nested paths. */
+/* Directory nodes inside devfs. */
+static bool is_dev_dir(const char *path)
+{
+    return is_dev_root(path) ||
+           strcmp(path, "/dev/input") == 0 ||
+           strcmp(path, "/dev/input/") == 0;
+}
+
+/* Extract the device name from "/dev/<name>"; allow one "input/" level. */
 static const char *dev_name(const char *path)
 {
     const char *name;
+    int slashes = 0;
 
     if (strncmp(path, DEVFS_PREFIX, DEVFS_PREFIX_LEN) != 0) {
         return NULL;
@@ -75,7 +92,10 @@ static const char *dev_name(const char *path)
         return NULL;
     }
     for (const char *p = name; *p; p++) {
-        if (*p == '/') {
+        if (*p != '/') {
+            continue;
+        }
+        if (p == name || p[1] == '\0' || ++slashes > 1) {
             return NULL;
         }
     }
@@ -314,8 +334,8 @@ int vfs_stat(const char *path, struct vfs_stat *out)
     }
     path = resolved;
 
-    if (is_dev_root(path)) {
-        out->ino = DEVFS_DIR_INO;
+    if (is_dev_dir(path)) {
+        out->ino = is_dev_root(path) ? DEVFS_DIR_INO : 0x0FFE;
         out->mode = S_IFDIR | 0555;
         out->size = 0;
         out->links = 2;
@@ -362,6 +382,9 @@ static struct fd_slot *fd_alloc(uint32_t flags, const struct vfs_stat *st,
         slot->dev = dev;
         slot->pipe = NULL;
         slot->pipe_write_end = false;
+        slot->shm = NULL;
+        slot->pty = NULL;
+        slot->pty_master = false;
         slot->writable = writable;
         slot->fs = fs;
         slot->kind = dev ? FD_DEV : FD_EXT2;
@@ -490,6 +513,8 @@ int64_t fd_read(int fd, void *buf, size_t len)
             return -EBADF;
         }
         n = pipe_read(slot->pipe, buf, len);
+    } else if (slot->kind == FD_PTY) {
+        n = pty_read(slot->pty, slot->pty_master, buf, len);
     } else if (slot->kind == FD_DEV) {
         if (!slot->dev || !slot->dev->read) {
             return -EINVAL;
@@ -530,7 +555,14 @@ int64_t fd_write(int fd, const void *buf, size_t len)
             return -EBADF;
         }
         n = pipe_write(slot->pipe, buf, len);
-    } else if (slot->kind != FD_DEV) {
+    } else if (slot->kind == FD_PTY) {
+        n = pty_write(slot->pty, slot->pty_master, buf, len);
+    } else if (slot->kind == FD_DEV) {
+        if (!slot->dev || !slot->dev->write) {
+            return -EINVAL;
+        }
+        n = slot->dev->write(NULL, buf, len);
+    } else {
         struct ext2_inode inode;
         uint64_t offset;
 
@@ -548,16 +580,71 @@ int64_t fd_write(int fd, const void *buf, size_t len)
             return n;
         }
         return n;
-    } else {
-        if (!slot->dev || !slot->dev->write) {
-            return -EINVAL;
-        }
-        n = slot->dev->write(NULL, buf, len);
     }
     if (n > 0) {
         slot->offset += (uint64_t)n;
     }
     return n;
+}
+
+int vfs_ioctl(int fd, unsigned long request, void *arg)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    if (!slot) {
+        return -EBADF;
+    }
+    if (slot->kind != FD_DEV || !slot->dev || !slot->dev->ioctl) {
+        return -ENOTTY;
+    }
+    return slot->dev->ioctl(NULL, request, arg);
+}
+
+int vfs_mmap_fd(int fd, uint64_t length, uint64_t offset, uint64_t *phys,
+                bool *uncached)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    if (!slot) {
+        return -EBADF;
+    }
+    if (slot->kind != FD_DEV || !slot->dev || !slot->dev->mmap) {
+        return -ENODEV;
+    }
+    return slot->dev->mmap(NULL, length, offset, phys, uncached);
+}
+
+short vfs_poll(int fd, short events)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    if (!slot) {
+        return ZENKU_POLLNVAL;
+    }
+    if (slot->kind == FD_PIPE) {
+        return pipe_poll(slot->pipe, slot->pipe_write_end, events);
+    }
+    if (slot->kind == FD_PTY) {
+        return pty_poll(slot->pty, slot->pty_master, events);
+    }
+    if (slot->kind == FD_SHM) {
+        return (events & ZENKU_POLLOUT) ? ZENKU_POLLOUT : 0;
+    }
+    if (slot->kind == FD_DEV) {
+        return (slot->dev && slot->dev->poll) ?
+               slot->dev->poll(NULL, events) : 0;
+    }
+    {
+        short revents = 0;
+
+        if (events & ZENKU_POLLIN) {
+            revents |= ZENKU_POLLIN;
+        }
+        if ((events & ZENKU_POLLOUT) && slot->writable) {
+            revents |= ZENKU_POLLOUT;
+        }
+        return revents;
+    }
 }
 
 int64_t fd_lseek(int fd, int64_t offset, int whence)
@@ -569,8 +656,7 @@ int64_t fd_lseek(int fd, int64_t offset, int whence)
 
     if (!slot) {
         return -EBADF;
-    }
-    if (slot->kind != FD_EXT2) {
+    }    if (slot->kind != FD_EXT2) {
         return -EINVAL;
     }
     if (!slot->fs || ext2_read_inode(slot->fs, slot->ino, &inode) != 0) {
@@ -609,6 +695,10 @@ int fd_close(int fd)
     }
     if (slot->kind == FD_PIPE) {
         pipe_drop_end(slot->pipe, slot->pipe_write_end);
+    } else if (slot->kind == FD_SHM) {
+        shm_unref(slot->shm);
+    } else if (slot->kind == FD_PTY) {
+        pty_release(slot->pty, slot->pty_master);
     }
     memset(slot, 0, sizeof(*slot));
     return 0;
@@ -632,9 +722,17 @@ int vfs_dup2(int oldfd, int newfd)
     slot = &g_fds[newfd];
     if (slot->kind == FD_PIPE) {
         pipe_drop_end(slot->pipe, slot->pipe_write_end);
+    } else if (slot->kind == FD_SHM) {
+        shm_unref(slot->shm);
+    } else if (slot->kind == FD_PTY) {
+        pty_release(slot->pty, slot->pty_master);
     }
     if (old->kind == FD_PIPE) {
         pipe_add_end(old->pipe, old->pipe_write_end);
+    } else if (old->kind == FD_SHM) {
+        shm_ref(old->shm);
+    } else if (old->kind == FD_PTY) {
+        pty_ref(old->pty, old->pty_master);
     }
     *slot = *old;
     return newfd;
@@ -684,6 +782,10 @@ int vfs_fdtable_clone(int id)
     for (int i = 0; i < VFS_MAX_FDS; i++) {
         if (dst[i].kind == FD_PIPE) {
             pipe_add_end(dst[i].pipe, dst[i].pipe_write_end);
+        } else if (dst[i].kind == FD_SHM) {
+            shm_ref(dst[i].shm);
+        } else if (dst[i].kind == FD_PTY) {
+            pty_ref(dst[i].pty, dst[i].pty_master);
         }
     }
     return dst_id;
@@ -699,6 +801,10 @@ void vfs_fdtable_destroy(int id)
     for (int i = 0; i < VFS_MAX_FDS; i++) {
         if (slots[i].kind == FD_PIPE) {
             pipe_drop_end(slots[i].pipe, slots[i].pipe_write_end);
+        } else if (slots[i].kind == FD_SHM) {
+            shm_unref(slots[i].shm);
+        } else if (slots[i].kind == FD_PTY) {
+            pty_release(slots[i].pty, slots[i].pty_master);
         }
         memset(&slots[i], 0, sizeof(slots[i]));
     }
@@ -749,6 +855,17 @@ int fd_fstat(int fd, struct vfs_stat *out)
     out->ino = slot->ino;
     if (slot->kind == FD_PIPE) {
         out->mode = S_IFIFO | 0666;
+        out->links = 1;
+        return 0;
+    }
+    if (slot->kind == FD_PTY) {
+        out->mode = S_IFCHR | 0666;
+        out->links = 1;
+        return 0;
+    }
+    if (slot->kind == FD_SHM) {
+        out->mode = S_IFREG | 0600;
+        out->size = shm_size(slot->shm);
         out->links = 1;
         return 0;
     }
@@ -820,8 +937,146 @@ int vfs_pipe(int fds[2])
     return 0;
 }
 
-int64_t vfs_read_file(const char *path, void *buf, uint64_t cap)
+static int fd_attach_shm(struct shm_object *obj)
 {
+    for (int i = 0; i < VFS_MAX_FDS; i++) {
+        struct fd_slot *slot = &g_fds[i];
+
+        if (slot->kind != FD_FREE) {
+            continue;
+        }
+        memset(slot, 0, sizeof(*slot));
+        slot->kind = FD_SHM;
+        slot->flags = O_RDWR;
+        slot->ino = 0x2000u + (uint32_t)i;
+        slot->shm = obj;
+        slot->writable = true;
+        return i;
+    }
+    return -EMFILE;
+}
+
+int vfs_shm_create(const char *name, size_t name_len, size_t size)
+{
+    struct shm_object *obj = shm_create(name, name_len, size);
+    int fd;
+
+    if (!obj) {
+        return -ENOMEM;
+    }
+    fd = fd_attach_shm(obj);
+    if (fd < 0) {
+        shm_unref(obj);
+    }
+    return fd;
+}
+
+int vfs_shm_open(const char *name, size_t name_len)
+{
+    struct shm_object *obj = shm_lookup(name, name_len);
+    int fd;
+
+    if (!obj) {
+        return -ENOENT;
+    }
+    fd = fd_attach_shm(obj);
+    if (fd < 0) {
+        shm_unref(obj);
+    }
+    return fd;
+}
+
+bool fd_is_shm(int fd)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    return slot && slot->kind == FD_SHM;
+}
+
+size_t fd_shm_size(int fd)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    return (slot && slot->kind == FD_SHM) ? shm_size(slot->shm) : 0;
+}
+
+uint64_t fd_shm_page(int fd, uint64_t index)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    return (slot && slot->kind == FD_SHM) ? shm_page(slot->shm, index) : 0;
+}
+
+int vfs_pty_pair(int fds[2])
+{
+    struct fd_slot *master = NULL;
+    struct fd_slot *slave = NULL;
+    struct pty *pty;
+    int master_fd = -1;
+    int slave_fd = -1;
+
+    if (!fds) {
+        return -EINVAL;
+    }
+    for (int i = 0; i < VFS_MAX_FDS; i++) {
+        if (g_fds[i].kind != FD_FREE) {
+            continue;
+        }
+        if (!master) {
+            master = &g_fds[i];
+            master_fd = i;
+        } else {
+            slave = &g_fds[i];
+            slave_fd = i;
+            break;
+        }
+    }
+    if (!master || !slave) {
+        return -EMFILE;
+    }
+
+    pty = pty_create();
+    if (!pty) {
+        return -ENFILE;
+    }
+
+    memset(master, 0, sizeof(*master));
+    master->kind = FD_PTY;
+    master->flags = O_RDWR;
+    master->pty = pty;
+    master->pty_master = true;
+    master->writable = true;
+
+    memset(slave, 0, sizeof(*slave));
+    slave->kind = FD_PTY;
+    slave->flags = O_RDWR;
+    slave->pty = pty;
+    slave->pty_master = false;
+    slave->writable = true;
+
+    pty_ref(pty, true);
+    pty_ref(pty, false);
+
+    fds[0] = master_fd;
+    fds[1] = slave_fd;
+    return 0;
+}
+
+bool fd_is_pty(int fd)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    return slot && slot->kind == FD_PTY;
+}
+
+bool fd_is_pty_master(int fd)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    return slot && slot->kind == FD_PTY && slot->pty_master;
+}
+
+int64_t vfs_read_file(const char *path, void *buf, uint64_t cap){
     int fd;
     int64_t n;
 
@@ -849,8 +1104,8 @@ int vfs_list(const char *path, vfs_dir_cb cb, void *ctx)
         return -ENOENT;
     }
     path = resolved;
-    if (is_dev_root(path)) {
-        return devfs_list((devfs_dir_cb)cb, ctx);
+    if (is_dev_dir(path)) {
+        return devfs_list(path, (devfs_dir_cb)cb, ctx);
     }
     if (path_touches_dev(path)) {
         return -ENOTDIR;

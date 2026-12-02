@@ -35,6 +35,24 @@ void idle_poll(void)
 
     __asm__ volatile("sti; hlt" : : : "memory");
 
+    /*
+     * A userland compositor owns the framebuffer. Keep servicing the serial
+     * console, but leave the screen, pointer, and keyboard entirely to it:
+     * the kernel desktop and cursor must not paint over the client's output.
+     */
+    if (fb_user_owned()) {
+        /* The compositor consumes raw scancodes from /dev/input/event0, so
+         * drop the console-translated copies instead of replaying them into
+         * the shell prompt when the compositor exits. */
+        while (keyboard_pop() >= 0) {
+        }
+        key = serial_poll_char();
+        if (key >= 0) {
+            console_input(key);
+        }
+        return;
+    }
+
     before_x = mouse_x();
     before_y = mouse_y();
     mouse_poll();

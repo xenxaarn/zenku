@@ -142,6 +142,13 @@ static int clone_level(uint64_t src_phys, uint64_t dst_phys, unsigned level)
         if (level == 1) {
             uint64_t page = entry_addr(se);
 
+            /* Shared mappings (framebuffer, POSIX shm) are owned by another
+             * subsystem and must not be refcounted or copied by fork. */
+            if (se & PTE_SHARED) {
+                dst[i] = se;
+                continue;
+            }
+
             /* Read-only pages (executable text and rodata) are shared without
              * COW. A write to them must remain a protection fault so W^X is
              * preserved across fork. */
@@ -183,7 +190,9 @@ static void free_level(uint64_t table_phys, unsigned level)
             continue;
         }
         if (level == 1) {
-            page_ref_put(entry_addr(entry));
+            if (!(entry & PTE_SHARED)) {
+                page_ref_put(entry_addr(entry));
+            }
             continue;
         }
         if (entry & PTE_HUGE) {
@@ -299,7 +308,8 @@ bool vmm_cow_fault(uint64_t virt, uint64_t error)
     }
 
     pte = vmm_walk(virt, false, 0);
-    if (!pte || !(*pte & PTE_PRESENT) || !(*pte & PTE_COW)) {
+    if (!pte || !(*pte & PTE_PRESENT) || !(*pte & PTE_COW) ||
+        (*pte & PTE_SHARED)) {
         return false;
     }
 
@@ -363,7 +373,7 @@ int vmm_map(uint64_t virt, uint64_t phys, uint64_t flags)
         return -1;
     }
     *pte = (phys & PTE_ADDR_MASK) | (flags & ~PTE_ADDR_MASK);
-    if (flags & PTE_USER) {
+    if ((flags & PTE_USER) && !(flags & PTE_SHARED)) {
         page_ref_set(phys, 1);
     }
     vmm_flush_tlb(virt);
@@ -398,7 +408,7 @@ int vmm_unmap(uint64_t virt)
     if (!pte || !(*pte & PTE_PRESENT)) {
         return -1;
     }
-    if (*pte & PTE_USER) {
+    if ((*pte & PTE_USER) && !(*pte & PTE_SHARED)) {
         page_ref_put(entry_addr(*pte));
     }
     *pte = 0;

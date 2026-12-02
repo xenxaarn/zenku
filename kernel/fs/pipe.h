@@ -20,4 +20,7 @@ void pipe_drop_end(struct pipe *pipe, bool write_end);
 int64_t pipe_read(struct pipe *pipe, void *buf, size_t len);
 int64_t pipe_write(struct pipe *pipe, const void *buf, size_t len);
 
+/* poll(2) readiness for one end of the pipe. */
+short pipe_poll(struct pipe *pipe, bool write_end, short events);
+
 #endif /* ZENKU_PIPE_H */

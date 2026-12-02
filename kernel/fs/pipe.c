@@ -1,7 +1,9 @@
 #include <errno.h>
 #include <pipe.h>
+#include <process.h>
 #include <string.h>
 #include <types.h>
+#include <zenku_abi.h>
 
 struct pipe {
     bool used;
@@ -97,5 +99,34 @@ int64_t pipe_write(struct pipe *pipe, const void *buf, size_t len)
         pipe->tail = (pipe->tail + 1) % PIPE_CAPACITY;
         pipe->count++;
     }
+    if (n) {
+        process_wake_io();
+    }
     return (int64_t)n;
+}
+
+short pipe_poll(struct pipe *pipe, bool write_end, short events)
+{
+    short revents = 0;
+
+    if (!pipe || !pipe->used) {
+        return ZENKU_POLLERR;
+    }
+    if (write_end) {
+        if (pipe->readers == 0) {
+            return ZENKU_POLLERR;
+        }
+        if ((events & ZENKU_POLLOUT) && pipe->count < PIPE_CAPACITY) {
+            revents |= ZENKU_POLLOUT;
+        }
+    } else {
+        if ((events & ZENKU_POLLIN) && pipe->count > 0) {
+            revents |= ZENKU_POLLIN;
+        }
+        if (pipe->writers == 0) {
+            /* EOF is reported as readable so readers do not block forever. */
+            revents |= ZENKU_POLLIN;
+        }
+    }
+    return revents;
 }

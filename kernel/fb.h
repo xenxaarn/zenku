@@ -3,11 +3,20 @@
 
 #include <boot_info.h>
 #include <types.h>
+#include <zenku_abi.h>
 
 int fb_init(const struct boot_info *bi);
 bool fb_ready(void);
 uint32_t fb_width(void);
 uint32_t fb_height(void);
+
+/* Framebuffer device support: mode information, the physical LFB address,
+ * and a hand-off flag that stops the kernel from presenting its shadow
+ * buffer once a userland compositor owns the screen. */
+int fb_get_info(struct zenku_fb_info *out);
+uint64_t fb_phys_addr(void);
+void fb_set_user_owned(bool owned);
+bool fb_user_owned(void);
 
 void fb_clear(uint32_t rgb);
 

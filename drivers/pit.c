@@ -1,6 +1,7 @@
 #include <arch/x86_64/irq.h>
 #include <io.h>
 #include <pit.h>
+#include <ps2.h>
 #include <types.h>
 
 #define PIT_CHANNEL0 0x40
@@ -17,6 +18,12 @@ static void pit_tick(struct regs *r)
 {
     (void)r;
     g_ticks++;
+    /* A byte stranded in the 8042 output buffer keeps the controller from
+     * asserting further IRQs. Poll as a safety net so lost IRQ edges (e.g.
+     * around device init) cannot kill keyboard or mouse input for good. */
+    if (ps2_ready()) {
+        ps2_drain();
+    }
 }
 
 void pit_init(uint32_t hz)

@@ -1,6 +1,8 @@
 #ifndef ZENKU_USER_H
 #define ZENKU_USER_H
 
+#include <zenku_abi.h>
+
 /*
  * Tiny freestanding user-space ABI for Zenku. Each helper is a static inline
  * SYSCALL wrapper. The standard headers in this directory provide a small
@@ -71,6 +73,12 @@ typedef long intptr_t;
 #define SYS_truncate 173
 #define SYS_fsync    174
 #define SYS_sync     175
+#define SYS_ioctl    176
+#define SYS_poll     177
+#define SYS_clock_gettime 178
+#define SYS_shm_create 179
+#define SYS_openpty  180
+#define SYS_shm_open 181
 
 #define ZP_FREE   0
 #define ZP_READY  1
@@ -308,6 +316,39 @@ static inline long sys_sync(void)
 static inline long sys_getppid(void)
 {
     return syscall1(SYS_getppid, 0);
+}
+
+static inline long sys_ioctl(int fd, unsigned long request, void *arg)
+{
+    return syscall3(SYS_ioctl, fd, (long)request, (long)arg);
+}
+
+static inline long sys_poll(struct zenku_pollfd *fds, unsigned long nfds,
+                            int timeout_ms)
+{
+    return syscall3(SYS_poll, (long)fds, (long)nfds, timeout_ms);
+}
+
+static inline long sys_clock_gettime(int clock_id,
+                                     struct zenku_timespec *ts)
+{
+    return syscall3(SYS_clock_gettime, clock_id, (long)ts, 0);
+}
+
+static inline long sys_shm_create(unsigned long size, const char *name,
+                                  long name_len)
+{
+    return syscall3(SYS_shm_create, (long)size, (long)name, name_len);
+}
+
+static inline long sys_shm_open(const char *name, long name_len)
+{
+    return syscall3(SYS_shm_open, (long)name, name_len, 0);
+}
+
+static inline long sys_openpty(int *fds)
+{
+    return syscall1(SYS_openpty, (long)fds);
 }
 
 static inline void sys_exit(int status)

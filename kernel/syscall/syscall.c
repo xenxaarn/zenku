@@ -9,10 +9,13 @@
 #include <mm/vmm.h>
 #include <pit.h>
 #include <process.h>
+#include <rtc.h>
+#include <shm.h>
 #include <string.h>
 #include <syscall.h>
 #include <types.h>
 #include <vfs.h>
+#include <zenku_abi.h>
 
 #define MAX_USER_PATH 256
 
@@ -75,6 +78,63 @@ static int64_t sys_open(uint64_t path_ptr, int flags)
         return rc;
     }
     return vfs_open(path, flags);
+}
+
+static int64_t sys_shm_create(uint64_t size, uint64_t name_ptr,
+                              uint64_t name_len)
+{
+    char name[SHM_NAME_MAX];
+    int rc;
+
+    if (name_len == 0 || name_len >= sizeof(name)) {
+        return -EINVAL;
+    }
+    rc = copy_user_string(name, name_ptr, sizeof(name));
+    if (rc < 0) {
+        return rc;
+    }
+    if (strlen(name) != name_len) {
+        return -EINVAL;
+    }
+    return vfs_shm_create(name, name_len, (size_t)size);
+}
+
+static int64_t sys_shm_open(uint64_t name_ptr, uint64_t name_len)
+{
+    char name[SHM_NAME_MAX];
+    int rc;
+
+    if (name_len == 0 || name_len >= sizeof(name)) {
+        return -EINVAL;
+    }
+    rc = copy_user_string(name, name_ptr, sizeof(name));
+    if (rc < 0) {
+        return rc;
+    }
+    if (strlen(name) != name_len) {
+        return -EINVAL;
+    }
+    return vfs_shm_open(name, name_len);
+}
+
+static int64_t sys_openpty(uint64_t fds_ptr)
+{
+    int fds[2];
+    int rc;
+
+    if (!user_range_ok(fds_ptr, sizeof(fds), true)) {
+        return -EFAULT;
+    }
+    rc = vfs_pty_pair(fds);
+    if (rc < 0) {
+        return rc;
+    }
+    if (copy_to_user(fds_ptr, fds, sizeof(fds)) != 0) {
+        fd_close(fds[0]);
+        fd_close(fds[1]);
+        return -EFAULT;
+    }
+    return 0;
 }
 
 static int64_t sys_close(int fd)
@@ -304,6 +364,140 @@ static int64_t sys_wait(int pid, uint64_t status_ptr, struct regs *r)
     return 0;
 }
 
+static int64_t sys_ioctl(int fd, unsigned long request, uint64_t arg)
+{
+    struct zenku_fb_info info;
+    int rc;
+
+    if (!user_range_ok(arg, sizeof(info), true)) {
+        return -EFAULT;
+    }
+    rc = vfs_ioctl(fd, request, &info);
+    if (rc < 0) {
+        return rc;
+    }
+    if (request != ZENKU_FBIO_GET_INFO) {
+        return rc;
+    }
+    if (copy_to_user(arg, &info, sizeof(info)) != 0) {
+        return -EFAULT;
+    }
+    return 0;
+}
+
+#define SYS_POLL_MAX 16
+
+static int64_t sys_poll(uint64_t fds_ptr, uint64_t nfds, uint64_t timeout_ms,
+                        struct regs *r)
+{
+    struct zenku_pollfd fds[SYS_POLL_MAX];
+    struct process *p = process_current();
+    uint64_t now;
+    int ready = 0;
+
+    if (nfds > SYS_POLL_MAX) {
+        return -EINVAL;
+    }
+    if (nfds &&
+        !user_range_ok(fds_ptr, nfds * sizeof(fds[0]), true)) {
+        return -EFAULT;
+    }
+    if (nfds && copy_from_user(fds, fds_ptr,
+                               nfds * sizeof(fds[0])) != 0) {
+        return -EFAULT;
+    }
+
+    now = pit_ticks();
+    if (p && p->poll_deadline && now >= p->poll_deadline) {
+        p->poll_deadline = 0;
+        p->sleep_until = 0;
+        for (uint64_t i = 0; i < nfds; i++) {
+            fds[i].revents = 0;
+        }
+        if (nfds) {
+            copy_to_user(fds_ptr, fds, nfds * sizeof(fds[0]));
+        }
+        return 0;
+    }
+
+    for (uint64_t i = 0; i < nfds; i++) {
+        fds[i].revents = vfs_poll(fds[i].fd, fds[i].events);
+        if (fds[i].revents) {
+            ready++;
+        }
+    }
+
+    if (ready || nfds == 0 || timeout_ms == 0) {
+        if (p) {
+            p->poll_deadline = 0;
+            p->sleep_until = 0;
+        }
+        if (nfds &&
+            copy_to_user(fds_ptr, fds, nfds * sizeof(fds[0])) != 0) {
+            return -EFAULT;
+        }
+        return ready;
+    }
+
+    process_poll_wait(r, timeout_ms);
+    return -EAGAIN;
+}
+
+/* Days since 1970-01-01 for a proleptic Gregorian date. */
+static long long days_from_civil(int year, unsigned int month,
+                                 unsigned int day)
+{
+    int era;
+    unsigned int yoe;
+    unsigned int doy;
+    unsigned int doe;
+
+    year -= month <= 2;
+    era = (year >= 0 ? year : year - 399) / 400;
+    yoe = (unsigned int)(year - era * 400);
+    doy = (153u * (month > 2 ? month - 3u : month + 9u) + 2u) / 5u +
+          day - 1u;
+    doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    return (long long)era * 146097ll + (long long)doe - 719468ll;
+}
+
+static int64_t sys_clock_gettime(int clock_id, uint64_t ts_ptr)
+{
+    struct zenku_timespec ts;
+    uint64_t hz;
+    uint64_t ticks;
+
+    if (!user_range_ok(ts_ptr, sizeof(ts), true)) {
+        return -EFAULT;
+    }
+    if (clock_id == ZENKU_CLOCK_REALTIME) {
+        struct rtc_time rt;
+
+        if (rtc_read(&rt) != 0) {
+            return -EIO;
+        }
+        ts.tv_sec = (long)(days_from_civil(rt.year, (unsigned int)rt.month,
+                                           (unsigned int)rt.day) * 86400ll +
+                           (long long)rt.hour * 3600ll +
+                           (long long)rt.minute * 60ll + rt.second);
+        ts.tv_nsec = 0;
+    } else if (clock_id == ZENKU_CLOCK_MONOTONIC) {
+        hz = pit_frequency();
+        ticks = pit_ticks();
+        if (!hz) {
+            return -EINVAL;
+        }
+        ts.tv_sec = (long)(ticks / hz);
+        ts.tv_nsec = (long)((ticks % hz) * 1000000000ull / hz);
+    } else {
+        return -EINVAL;
+    }
+    if (copy_to_user(ts_ptr, &ts, sizeof(ts)) != 0) {
+        return -EFAULT;
+    }
+    return 0;
+}
+
 void syscall_dispatch(struct regs *r)
 {
     int64_t ret;
@@ -313,6 +507,14 @@ void syscall_dispatch(struct regs *r)
         ret = sys_read((int)r->rdi, r->rsi, r->rdx);
         if (ret == -EAGAIN && fd_is_console((int)r->rdi)) {
             console_set_user_input(true);
+            process_block_io(r);
+            return;
+        }
+        /* The slave side is a blocking terminal for interactive programs.
+         * The master side belongs to poll-driven terminal emulators, so an
+         * empty read must return EAGAIN instead of sleeping forever. */
+        if (ret == -EAGAIN && fd_is_pty((int)r->rdi) &&
+            !fd_is_pty_master((int)r->rdi)) {
             process_block_io(r);
             return;
         }
@@ -334,7 +536,7 @@ void syscall_dispatch(struct regs *r)
         break;
     case SYS_mmap:
         ret = (int64_t)process_mmap(r->rdi, r->rsi, (int)r->rdx,
-                                    (int)r->r10);
+                                    (int)r->r10, (int)r->r8, r->r9);
         break;
     case SYS_munmap:
         ret = process_munmap(r->rdi, r->rsi);
@@ -395,6 +597,30 @@ void syscall_dispatch(struct regs *r)
         break;
     case SYS_sync:
         ret = vfs_sync();
+        break;
+    case SYS_ioctl:
+        ret = sys_ioctl((int)r->rdi, (unsigned long)r->rsi, r->rdx);
+        break;
+    case SYS_poll:
+        ret = sys_poll(r->rdi, r->rsi, r->rdx, r);
+        if (ret == -EAGAIN) {
+            /* process_poll_wait() replaced the frame and switched away. The
+             * saved frame keeps rax = SYS_poll, so the rewound syscall
+             * instruction retries the poll when the process wakes. */
+            return;
+        }
+        break;
+    case SYS_clock_gettime:
+        ret = sys_clock_gettime((int)r->rdi, r->rsi);
+        break;
+    case SYS_shm_create:
+        ret = sys_shm_create(r->rdi, r->rsi, r->rdx);
+        break;
+    case SYS_shm_open:
+        ret = sys_shm_open(r->rdi, r->rsi);
+        break;
+    case SYS_openpty:
+        ret = sys_openpty(r->rdi);
         break;
     case SYS_yield:
         process_yield(r);

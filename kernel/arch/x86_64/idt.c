@@ -163,8 +163,8 @@ void isr_dispatch(struct regs *r)
             /* A user access outside every mapping is a process fault, not a
              * kernel bug: terminate it with the SIGSEGV-style status. */
             if ((r->cs & 3) == 3) {
-                kprintf("user: page fault at 0x%llx, killing pid %d\n",
-                        cr2, process_getpid());
+                kprintf("user: page fault at 0x%llx, killing pid %d (rip 0x%llx err 0x%llx)\n",
+                        cr2, process_getpid(), r->rip, r->error);
                 process_exit(r, 128 + 11);
                 return;
             }

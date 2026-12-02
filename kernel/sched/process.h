@@ -34,6 +34,7 @@ struct process {
     uint64_t wait_status_ptr;
     bool block_io;
     uint64_t sleep_until;
+    uint64_t poll_deadline;
     uint64_t pml4_phys;
     uint8_t *kstack;
     uint64_t kstack_top;
@@ -81,10 +82,16 @@ int process_kill(struct regs *frame, int pid, int sig);
  * reserved heap region are rejected and leave the break unchanged. */
 int64_t process_brk(uint64_t new_brk);
 
-/* Anonymous private mmap/munmap. Mappings are demand-zero only for the heap;
- * anonymous mmap pages are allocated eagerly. */
-uint64_t process_mmap(uint64_t addr, uint64_t length, int prot, int flags);
+/* Anonymous private or device-backed shared mmap/munmap. Anonymous mappings
+ * are demand-zero only for the heap; anonymous mmap pages are allocated
+ * eagerly, while fd-backed mappings share the device's physical pages. */
+uint64_t process_mmap(uint64_t addr, uint64_t length, int prot, int flags,
+                      int fd, uint64_t offset);
 int process_munmap(uint64_t addr, uint64_t length);
+
+/* Block the current poll(2) caller until an fd is ready or `timeout_ms`
+ * expires. The syscall is retried on wakeup. */
+void process_poll_wait(struct regs *frame, uint64_t timeout_ms);
 
 /* Resolve a not-present user fault with demand-zero heap pages or guarded
  * stack growth. Returns true when the faulting instruction may be retried. */

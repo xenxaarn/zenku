@@ -6,7 +6,8 @@
 ;
 ; The entry builds the same struct regs frame used by isr.asm, so scheduling,
 ; blocking, and process exit work identically on both gates. The return path
-; uses sysretq because every runnable frame is a ring-3 frame.
+; uses iretq from that frame so a process resumed after timer preemption keeps
+; its real rcx/r11 (sysretq would overwrite them).
 ; ---------------------------------------------------------------------------
 
 BITS 64
@@ -67,10 +68,14 @@ syscall_entry:
 
     add rsp, 16                 ; drop vector and error code
 
-    ; Frame tail: rip, cs, rflags, rsp, ss.
-    mov rcx, [rsp]              ; return rip
-    mov r11, [rsp + 16]         ; return rflags
-    mov rsp, [rsp + 24]         ; user stack pointer
-
+    ; Return with iretq instead of sysretq. sysretq takes the return rip and
+    ; rflags from rcx/r11, which silently overwrites those registers in the
+    ; process we are resuming. That is harmless when the frame came from a
+    ; syscall (the SYSCALL instruction already clobbers them), but a frame
+    ; captured by an interrupt holds the process's real rcx/r11 -- e.g. a
+    ; live pointer a loop keeps in rcx -- and resuming it through sysretq
+    ; replaced it with an address/flags value.
+    ;
+    ; The frame tail is already laid out for iretq: rip, cs, rflags, rsp, ss.
     swapgs
-    o64 sysret
+    iretq

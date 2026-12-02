@@ -13,6 +13,7 @@
 #define PTE_HUGE     (1ull << 7)
 #define PTE_GLOBAL   (1ull << 8)
 #define PTE_COW      (1ull << 9) /* software: page is shared after fork */
+#define PTE_SHARED   (1ull << 10) /* software: MAP_SHARED, owned elsewhere */
 #define PTE_NX       (1ull << 63)
 
 #define PTE_ADDR_MASK 0x000FFFFFFFFFF000ull

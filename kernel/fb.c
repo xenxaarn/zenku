@@ -1,4 +1,5 @@
 #include <fb.h>
+#include <kio.h>
 #include <mm/heap.h>
 #include <string.h>
 #include <types.h>
@@ -8,9 +9,11 @@
 
 static struct {
     uint32_t *addr;
+    uint64_t phys;
     uint32_t width;
     uint32_t height;
     uint32_t pitch_pixels;
+    uint32_t pitch_bytes;
     uint8_t bpp;
     uint8_t red_pos;
     uint8_t red_size;
@@ -21,6 +24,7 @@ static struct {
     const uint8_t *font;
     uint32_t font_height;
     bool ready;
+    bool user_owned;
 } g_fb;
 
 /*
@@ -101,9 +105,11 @@ int fb_init(const struct boot_info *bi)
     g_front = (uint32_t *)(uintptr_t)(PHYS_MAP_BASE + bi->fb_addr);
     g_front_pitch = bi->fb_pitch / 4;
     g_fb.addr = g_front;
+    g_fb.phys = bi->fb_addr;
     g_fb.width = bi->fb_width;
     g_fb.height = bi->fb_height;
     g_fb.pitch_pixels = bi->fb_pitch / 4;
+    g_fb.pitch_bytes = bi->fb_pitch;
     g_fb.bpp = bi->fb_bpp;
     g_fb.red_pos = bi->fb_red_pos;
     g_fb.red_size = bi->fb_red_size;
@@ -145,6 +151,11 @@ void fb_present(void)
     if (!g_fb.ready || !g_dirty || g_fb.addr == g_front) {
         return;
     }
+    if (g_fb.user_owned) {
+        /* The compositor renders directly into the physical framebuffer. */
+        g_dirty = false;
+        return;
+    }
 
     x0 = g_dirty_x0;
     y0 = g_dirty_y0;
@@ -172,6 +183,49 @@ uint32_t fb_width(void)
 uint32_t fb_height(void)
 {
     return g_fb.height;
+}
+
+int fb_get_info(struct zenku_fb_info *out)
+{
+    if (!out || !g_fb.ready) {
+        return -1;
+    }
+    out->width = g_fb.width;
+    out->height = g_fb.height;
+    out->pitch = g_fb.pitch_bytes;
+    out->bpp = g_fb.bpp;
+    out->size = g_fb.pitch_bytes * g_fb.height;
+    out->red_pos = g_fb.red_pos;
+    out->red_size = g_fb.red_size;
+    out->green_pos = g_fb.green_pos;
+    out->green_size = g_fb.green_size;
+    out->blue_pos = g_fb.blue_pos;
+    out->blue_size = g_fb.blue_size;
+    return 0;
+}
+
+uint64_t fb_phys_addr(void)
+{
+    return g_fb.phys;
+}
+
+void fb_set_user_owned(bool owned)
+{
+    if (g_fb.user_owned && !owned) {
+        /* Give the kernel console the screen back: repaint everything on the
+         * next present, since the compositor's frame replaced the shadow. */
+        g_dirty = true;
+        g_dirty_x0 = 0;
+        g_dirty_y0 = 0;
+        g_dirty_x1 = (int)g_fb.width;
+        g_dirty_y1 = (int)g_fb.height;
+    }
+    g_fb.user_owned = owned;
+}
+
+bool fb_user_owned(void)
+{
+    return g_fb.user_owned;
 }
 
 static uint32_t pack(uint32_t rgb)

@@ -5,6 +5,9 @@
 
 int mouse_init(void);
 
+/* Feed one auxiliary-port byte into the packet assembler (IRQ context). */
+void mouse_handle_byte(uint8_t byte);
+
 /* Apply queued packets and redraw the cursor (main context only). */
 void mouse_poll(void);
 

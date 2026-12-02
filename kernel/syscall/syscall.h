@@ -42,6 +42,12 @@
 #define SYS_truncate 173
 #define SYS_fsync    174
 #define SYS_sync     175
+#define SYS_ioctl    176
+#define SYS_poll     177
+#define SYS_clock_gettime 178
+#define SYS_shm_create 179
+#define SYS_openpty  180
+#define SYS_shm_open 181
 
 void syscall_dispatch(struct regs *r);
 void syscall_init(void);

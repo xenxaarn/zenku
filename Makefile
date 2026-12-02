@@ -13,12 +13,13 @@ STAGE3_LD    := linker/stage3.ld
 
 KERNEL_CSRCS := kernel/main.c kernel/fb.c kernel/panic.c \
                 kernel/console.c kernel/desktop.c kernel/tty.c kernel/disk.c \
+                kernel/input.c \
                 kernel/arch/x86_64/gdt.c kernel/arch/x86_64/idt.c \
                 kernel/arch/x86_64/irq.c kernel/arch/x86_64/cpu.c \
                 kernel/mm/pmm.c kernel/mm/vmm.c kernel/mm/heap.c \
                 kernel/mm/usercopy.c \
                 kernel/fs/ramdisk.c kernel/fs/vfs.c kernel/fs/devfs.c kernel/fs/pipe.c fs/ext2.c \
-                fs/ext2_write.c fs/partition.c \
+                kernel/fs/shm.c kernel/fs/pty.c fs/ext2_write.c fs/partition.c \
                 kernel/exec/loader.c kernel/sched/process.c kernel/syscall/syscall.c kernel/idle.c \
                 drivers/pic.c drivers/pit.c drivers/ps2.c drivers/mouse.c drivers/serial.c \
                 drivers/time/rtc.c drivers/acpi.c drivers/pci.c drivers/ahci.c \
@@ -74,15 +75,23 @@ USER_MKDIR_ELF  := $(BUILD)/user/mkdir.elf
 USER_RM_ELF     := $(BUILD)/user/rm.elf
 USER_TOUCH_ELF  := $(BUILD)/user/touch.elf
 USER_SYNC_ELF   := $(BUILD)/user/sync.elf
+USER_IPCTEST_ELF := $(BUILD)/user/ipctest.elf
+USER_WM_ELF     := $(BUILD)/user/wm.elf
+USER_TERM_ELF   := $(BUILD)/user/term.elf
+USER_ABOUT_ELF  := $(BUILD)/user/about.elf
 USER_BIN_DIR    := $(BUILD)/user/bin
 
 USER_LIBC_SRCS  := libc/src/string.c libc/src/stdlib.c libc/src/stdio.c \
                    libc/src/unistd.c libc/src/ctype.c libc/src/errno.c
 USER_LIBC_OBJS  := $(patsubst %.c,$(BUILD)/user/obj/%.o,$(USER_LIBC_SRCS))
+USER_GUI_OBJS   := $(BUILD)/user/obj/user/libgui/gui.o \
+                   $(BUILD)/user/obj/boot/uefi/font8x16.o
 ROOTFS          := $(BUILD)/rootfs.ext2
 ROOTFS_TEST     := $(BUILD)/test/rootfs.ext2
 ISO             := $(BUILD)/os.iso
 TEST_ISO        := $(BUILD)/test/os.iso
+WALLPAPER_PNG   := assets/wallpaper.png
+WALLPAPER       := $(BUILD)/default.wall
 
 STAGE3_OBJS := $(patsubst %.c,$(BUILD)/stage3/obj/%.o,$(STAGE3_CSRCS)) \
                $(patsubst %.asm,$(BUILD)/stage3/obj/%.o,$(STAGE3_ASMS))
@@ -91,7 +100,7 @@ KERNEL_OBJS := $(patsubst %.c,$(BUILD)/kernel/obj/%.o,$(KERNEL_CSRCS)) \
 KERNEL_TEST_OBJS := $(patsubst %.c,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_CSRCS)) \
                     $(patsubst %.asm,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_ASMS))
 
-.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-uefi test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi
+.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi
 
 all: iso
 
@@ -330,13 +339,38 @@ $(USER_SYNC_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/sync.o $(USER_LIBC_OBJS)
 
+$(USER_IPCTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/ipctest.o user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/ipctest.o $(USER_LIBC_OBJS)
+
+$(USER_WM_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/wm/wm.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/wm/wm.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(USER_TERM_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/term/term.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/term/term.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(USER_ABOUT_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/about/about.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/about/about.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(WALLPAPER): $(WALLPAPER_PNG) scripts/mkwallpaper.py | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	python3 scripts/mkwallpaper.py $< $@
+
 $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_CAT_ELF) $(USER_UNAME_ELF) $(USER_LS_ELF) $(USER_WC_ELF) \
            $(USER_PS_ELF) $(USER_SLEEP_ELF) $(USER_KILL_ELF) \
            $(USER_HEAD_ELF) $(USER_CLEAR_ELF) $(USER_PWD_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
-           $(USER_TOUCH_ELF) $(USER_SYNC_ELF) \
-           scripts/mkrootfs.sh | $(BUILD)/dirs
+           $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
+           $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
+           $(WALLPAPER) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(USER_BIN_DIR)
 	cp $(USER_ECHO_ELF) $(USER_BIN_DIR)/echo
 	cp $(USER_SH_ELF) $(USER_BIN_DIR)/sh
@@ -355,7 +389,11 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_RM_ELF) $(USER_BIN_DIR)/rm
 	cp $(USER_TOUCH_ELF) $(USER_BIN_DIR)/touch
 	cp $(USER_SYNC_ELF) $(USER_BIN_DIR)/sync
-	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 16 $(USER_INIT_ELF) $(USER_BIN_DIR)
+	cp $(USER_IPCTEST_ELF) $(USER_BIN_DIR)/ipctest
+	cp $(USER_WM_ELF) $(USER_BIN_DIR)/wm
+	cp $(USER_TERM_ELF) $(USER_BIN_DIR)/term
+	cp $(USER_ABOUT_ELF) $(USER_BIN_DIR)/about
+	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 16 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER)
 
 $(ROOTFS_TEST): $(KERNEL_TEST_ELF) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
@@ -401,6 +439,9 @@ test-proc: $(ISO)
 
 test-sh: $(ISO)
 	QEMU=$(QEMU) scripts/run-sh-test.sh $(ISO)
+
+test-wm: $(ISO)
+	python3 scripts/test-wm.py $(ISO)
 
 test-uefi: $(ISO)
 	QEMU=$(QEMU) scripts/run-uefi-test.sh $(ISO)

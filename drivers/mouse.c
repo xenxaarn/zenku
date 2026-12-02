@@ -1,10 +1,12 @@
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/irq.h>
 #include <fb.h>
+#include <input.h>
 #include <io.h>
 #include <kio.h>
 #include <mouse.h>
 #include <pic.h>
+#include <ps2.h>
 #include <types.h>
 
 #define PS2_DATA    0x60
@@ -157,25 +159,20 @@ int mouse_init(void)
     irq_register(12, mouse_irq);
     pic_unmask(12);
     pic_unmask(2);
+    ps2_drain();
+    ps2_drain_enable();
 
     return 0;
 }
 
-static void mouse_irq(struct regs *r)
+void mouse_handle_byte(uint8_t byte)
 {
-    uint8_t status;
-    uint8_t byte;
     int dx;
     int dy;
 
-    (void)r;
-    status = inb(PS2_STATUS);
-    if (!(status & PS2_STATUS_OUTPUT) || !(status & PS2_STATUS_AUX)) {
+    if (!g_ready) {
         return;
     }
-
-    byte = inb(PS2_DATA);
-
     if (g_index == 0 && !(byte & 0x08)) {
         return; /* lost sync: the first byte always has bit 3 set */
     }
@@ -195,8 +192,28 @@ static void mouse_irq(struct regs *r)
 
     g_dx += dx;
     g_dy -= dy; /* PS/2 Y grows upward, screen Y grows downward */
-    g_buttons = g_packet[0] & 0x07;
+    input_push_mouse_rel(dx, -dy);
+    {
+        uint8_t buttons = g_packet[0] & 0x07;
+
+        if ((buttons & 0x01) != (g_buttons & 0x01)) {
+            input_push_mouse_button(ZENKU_BTN_LEFT, (buttons & 0x01) != 0);
+        }
+        if ((buttons & 0x02) != (g_buttons & 0x02)) {
+            input_push_mouse_button(ZENKU_BTN_RIGHT, (buttons & 0x02) != 0);
+        }
+        if ((buttons & 0x04) != (g_buttons & 0x04)) {
+            input_push_mouse_button(ZENKU_BTN_MIDDLE, (buttons & 0x04) != 0);
+        }
+        g_buttons = buttons;
+    }
     g_packets++;
+}
+
+static void mouse_irq(struct regs *r)
+{
+    (void)r;
+    ps2_drain();
 }
 
 void mouse_cursor_hide(void)

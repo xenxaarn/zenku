@@ -36,10 +36,11 @@ The result boots from one `build/os.iso` image on either firmware path.
 | **Hardening** | CPUID-gated NX, SMEP, and SMAP; W^X user mappings; validated usercopy with `stac`/`clac`; heap redzones; `SYSCALL`/`SYSRET` fast path with `int 0x80` retained. |
 | **Processes** | Per-process address spaces, COW `fork`, `execve`, blocking `wait4`, `brk`, `mmap`/`munmap`, guarded stacks, 100 Hz round-robin. |
 | **Storage** | Read-only ext2 root plus a writable ext2 volume at `/data`, discovered through PCI/AHCI or legacy PATA, with MBR/GPT parsing, a POSIX-style VFS, devfs, and 4 KiB pipes with `EAGAIN`, `EPIPE`, and EOF. |
-| **Userland** | Freestanding libc, shared `crt0`, `/init`, `/bin/sh` with pipelines and `>`/`>>` redirection, plus coreutils including `mkdir`, `rm`, `touch`, `sync`, and `poweroff`. |
-| **Desktop** | Framebuffer terminal with ANSI color, draggable and resizable window, taskbar, RTC top bar, and a 60 Hz dirty-rect compositor. |
+| **Userland** | Freestanding libc, shared `crt0`, `/init`, `/bin/sh` with pipelines and `>`/`>>` redirection, coreutils including `mkdir`, `rm`, `touch`, `sync`, and `poweroff`, plus a shared GUI toolkit (`libgui`). |
+| **Desktop** | Userland compositor `wm` with a launcher, `term` terminal, `about` window, dark/light themes, wallpaper, drag/resize/close chrome, taskbar, RTC top bar, and a 60 Hz dirty-rect blit path. |
+| **IPC** | Named shared-memory objects, a window request/event protocol over inherited pipes, `/dev/input` event queues with `poll`, pseudo-terminals for `term`, `ioctl`, and `clock_gettime`. |
 | **Firmware** | ACPI RSDP/FADT discovery on both paths; S5 poweroff with FADT, 8042, and PCI reset fallbacks. |
-| **Verification** | Native string/ext2/writer tests plus BIOS, UEFI, fault, input, serial, filesystem, storage-persistence, syscall, process, and shell QEMU suites. |
+| **Verification** | Native string/ext2/writer tests plus BIOS, UEFI, fault, input, serial, filesystem, storage-persistence, syscall, process, shell, and desktop QEMU suites. |
 
 ## Screenshots
 
@@ -61,7 +62,7 @@ BIOS / SeaBIOS                            UEFI / OVMF
                              ├─ execution: ELF loader, syscalls, user copies
                              ├─ processes: scheduler, COW fork, exec, wait
                              ├─ hardening: NX, SMEP/SMAP, W^X, heap redzones
-                             └─ desktop: framebuffer, terminal, RTC, compositor
+                             └─ desktop: userland wm, term, about, libgui
 ```
 
 | Region | Virtual address | Purpose |
@@ -118,6 +119,7 @@ over COM1.
 make test       # headless BIOS boot and serial assertions
 make test-uefi  # headless UEFI boot under OVMF
 make test-host  # native string, ext2 reader, and ext2 writer tests
+make test-wm    # userland compositor end-to-end, with screenshots
 make test-disk  # storage persistence and failure paths
 make check      # syntax checks; make check-link adds link checks
 ```
@@ -135,6 +137,7 @@ make check      # syntax checks; make check-link adds link checks
 | `make test-user` | Ring-3 entry, syscalls, `brk`/`mmap`, usercopy, and W^X |
 | `make test-proc` | `fork`, `exec`, `wait`, pipes, preemption, and COW stress |
 | `make test-sh` | Shell builtins, coreutils, and pipelines |
+| `make test-wm` | Desktop compositor: launcher, terminal, About, drag, close, theme, and page-fault checks |
 | `make test-uefi` | OVMF boots `BOOTX64.EFI` into the same kernel and userland |
 | `make test-disk-ahci` | Writes to `/data` over AHCI, reboots, and verifies persistence |
 | `make test-disk-pata` | The same persistence check over legacy PATA |
@@ -209,10 +212,23 @@ storage:
 The shell supports `>`, `>>`, and `<` redirection; the write forms require a
 writable mount. The coreutils include `mkdir`, `rm`, `touch`, and `sync`.
 
-The desktop is mouse-driven. Drag the title bar to move the window, drag the
-bottom-right grip to resize (the scrollback reflows), click the red button to
-close, and use the taskbar `console` button to reopen it. The top bar shows
-live uptime, CMOS clock, task count, and memory use.
+### Userland desktop
+
+From the shell, run `wm` to hand the framebuffer to the userland compositor:
+
+```text
+sh> wm
+```
+
+`wm` draws the wallpaper and top bar (uptime, CMOS clock, task count, memory
+use), then opens a `term` window backed by a pseudo-terminal. Click `menu` in
+the top bar to launch another `term` or the `about` window, or click a taskbar
+entry to focus an existing window. Drag a title bar to move a window, drag the
+bottom-right grip to resize it, and use the red button to close it. The loop
+button switches between the dark and light themes; every connected client
+repaints from the same palette. The compositor keeps a 60 Hz dirty-rect blit
+path, and the kernel stops drawing its own cursor and console once `wm` owns
+the framebuffer.
 
 ## Repository layout
 
@@ -223,8 +239,9 @@ drivers/     PIC, PIT, PS/2, mouse, serial, RTC, ACPI, PCI, AHCI, and PATA
 fs/          shared ext2 reader, kernel-only ext2 writer, and partition parser
 lib/         freestanding string and kernel I/O helpers
 libc/        userland C library and syscall ABI
-user/        crt0, init, shell, and coreutils
-include/     kernel and boot ABI headers
+user/        crt0, init, shell, coreutils, wm compositor, term, about, libgui
+assets/      source wallpaper artwork
+include/     kernel and boot ABI headers, including the window/input ABI
 linker/      kernel, stage3, and user linker scripts
 scripts/     build, image, rootfs, data-disk, QEMU, and test tooling
 tests/       host unit tests

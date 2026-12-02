@@ -17,6 +17,10 @@
 #define KEY_F1     0x110
 
 void ps2_init(void);
+void ps2_drain(void);
+bool ps2_ready(void);
+/* Start timer-backed polling; only safe once device init is complete. */
+void ps2_drain_enable(void);
 bool keyboard_has_key(void);
 int keyboard_pop(void);
 
