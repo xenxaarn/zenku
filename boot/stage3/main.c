@@ -7,8 +7,112 @@
 #include <ext2.h>
 #include <io.h>
 #include <kio.h>
+#include <stdarg.h>
 #include <string.h>
 #include <types.h>
+
+/*
+ * Stage3 logging is deliberately self-contained: it uses no division and no
+ * jump-table dispatch, and never calls the shared kvprintf. The boot printf
+ * only formats a handful of specifiers, and keeping it this simple avoids
+ * depending on the shared formatter before the kernel is even running.
+ */
+static void s3_put_uint(uint64_t value, unsigned base, int upper)
+{
+    static const char lo[] = "0123456789abcdef";
+    static const char up[] = "0123456789ABCDEF";
+    const char *digits = upper ? up : lo;
+    char buf[24];
+    int n = 0;
+
+    if (value == 0) {
+        buf[n++] = '0';
+    }
+    if (base == 16) {
+        while (value) {
+            buf[n++] = digits[value & 0xF];
+            value >>= 4;
+        }
+    } else {
+        while (value) {
+            buf[n++] = digits[(unsigned)(value % 10u)];
+            value /= 10u;
+        }
+    }
+    while (n) {
+        serial_putc(buf[--n]);
+    }
+}
+
+static void s3_printf(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    while (*fmt) {
+        int longs = 0;
+
+        if (*fmt != '%') {
+            serial_putc(*fmt++);
+            continue;
+        }
+        fmt++;
+        while (*fmt == 'l') {
+            longs++;
+            fmt++;
+        }
+        switch (*fmt) {
+        case 's': {
+            const char *s = va_arg(ap, const char *);
+
+            if (!s) {
+                s = "(null)";
+            }
+            while (*s) {
+                serial_putc(*s++);
+            }
+            break;
+        }
+        case 'u': {
+            uint64_t v = (longs >= 2) ? va_arg(ap, uint64_t)
+                       : (longs == 1) ? (uint64_t)va_arg(ap, unsigned long)
+                                      : (uint64_t)va_arg(ap, unsigned int);
+
+            s3_put_uint(v, 10, 0);
+            break;
+        }
+        case 'x': {
+            uint64_t v = (longs >= 2) ? va_arg(ap, uint64_t)
+                       : (longs == 1) ? (uint64_t)va_arg(ap, unsigned long)
+                                      : (uint64_t)va_arg(ap, unsigned int);
+
+            s3_put_uint(v, 16, 0);
+            break;
+        }
+        case 'X': {
+            uint64_t v = (longs >= 2) ? va_arg(ap, uint64_t)
+                       : (longs == 1) ? (uint64_t)va_arg(ap, unsigned long)
+                                      : (uint64_t)va_arg(ap, unsigned int);
+
+            s3_put_uint(v, 16, 1);
+            break;
+        }
+        case '\0':
+            va_end(ap);
+            return;
+        default:
+            serial_putc('%');
+            if (*fmt) {
+                serial_putc(*fmt);
+            }
+            break;
+        }
+        if (*fmt) {
+            fmt++;
+        }
+    }
+    va_end(ap);
+}
 
 #define PHYS_MAP_BASE   0xFFFF800000000000ull
 #define KERNEL_VMA      0xFFFFFFFF80000000ull
@@ -79,7 +183,7 @@ extern void stage3_jump_to_kernel(uint64_t entry, uint64_t boot_info_phys) NORET
 
 static void stage3_fail(unsigned code, const char *message)
 {
-    kprintf("stage3: FAIL %s (code 0x%x)\n", message, code);
+    s3_printf("stage3: FAIL %s (code 0x%x)\n", message, code);
     outb(0x501, (uint8_t)code);
     cpu_halt();
 }
@@ -269,7 +373,7 @@ static int load_kernel(struct ext2_fs *fs, struct boot_info *bi)
     }
 
     uint64_t file_size = ext2_inode_size(fs, &inode);
-    kprintf("stage3: kernel inode %u, %llu bytes\n", ino, file_size);
+    s3_printf("stage3: kernel inode %u, %llu bytes\n", ino, file_size);
 
     if (file_size < sizeof(eh) ||
         ext2_read(fs, &inode, 0, &eh, sizeof(eh)) != (int64_t)sizeof(eh)) {
@@ -323,7 +427,7 @@ static int load_kernel(struct ext2_fs *fs, struct boot_info *bi)
             stage3_fail(EXIT_LOAD, "short segment read");
         }
 
-        kprintf("stage3: segment phys 0x%llx..0x%llx (filesz 0x%llx)\n",
+        s3_printf("stage3: segment phys 0x%llx..0x%llx (filesz 0x%llx)\n",
                 dst, end, ph->filesz);
 
         if (dst < phys_min) {
@@ -344,7 +448,7 @@ static int load_kernel(struct ext2_fs *fs, struct boot_info *bi)
     fill_boot_info(bi, (const struct boot_params *)(uintptr_t)0x6000, phys_min,
                    phys_max - phys_min, eh.entry);
 
-    kprintf("stage3: kernel phys 0x%llx size 0x%llx entry 0x%llx\n",
+    s3_printf("stage3: kernel phys 0x%llx size 0x%llx entry 0x%llx\n",
             phys_min, phys_max - phys_min, eh.entry);
     return 0;
 }
@@ -389,13 +493,13 @@ void stage3_main(struct boot_params *bp)
     struct boot_info *bi = (struct boot_info *)(uintptr_t)BOOT_INFO_ADDR;
 
     serial_init();
-    kprintf("ZENKU STAGE3 OK\n");
+    s3_printf("ZENKU STAGE3 OK\n");
 
     if (!bp || bp->magic != BOOT_PARAMS_MAGIC) {
         stage3_fail(EXIT_MOUNT, "bad boot_params magic");
     }
     dump_boot_params(bp);
-    kprintf("stage3: boot_params v%u, initrd 0x%llx (%llu bytes)\n",
+    s3_printf("stage3: boot_params v%u, initrd 0x%llx (%llu bytes)\n",
             bp->version, bp->initrd_addr, bp->initrd_size);
 
     if (bp->initrd_addr == 0 || bp->initrd_size == 0) {
@@ -412,17 +516,17 @@ void stage3_main(struct boot_params *bp)
     if (ext2_mount(&g_fs, &g_mem.bdev) != 0) {
         stage3_fail(EXIT_MOUNT, "ext2 mount failed");
     }
-    kprintf("stage3: ext2 %u-byte blocks, %u groups, %u inodes\n",
+    s3_printf("stage3: ext2 %u-byte blocks, %u groups, %u inodes\n",
             g_fs.block_size, g_fs.group_count, g_fs.inodes_count);
 
     load_kernel(&g_fs, bi);
-    kprintf("stage3: rsdp %s at 0x%llx\n",
+    s3_printf("stage3: rsdp %s at 0x%llx\n",
             bi->rsdp_addr ? "found" : "not found", bi->rsdp_addr);
 
     build_page_tables();
-    kprintf("stage3: paging ready (physmap 0x%llx, kernel 0x%llx)\n",
+    s3_printf("stage3: paging ready (physmap 0x%llx, kernel 0x%llx)\n",
             PHYS_MAP_BASE, KERNEL_VMA);
-    kprintf("stage3: jumping to kernel\n");
+    s3_printf("stage3: jumping to kernel\n");
 
     stage3_jump_to_kernel(bi->kernel_entry, BOOT_INFO_ADDR);
 }
