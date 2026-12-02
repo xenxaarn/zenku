@@ -72,6 +72,7 @@ while :; do
         -cdrom "$ISO" \
         -m 2G \
         -machine pc \
+        -accel tcg -cpu qemu64 \
         -display none \
         -serial "file:$SERIAL_LOG" \
         -device isa-debug-exit,iobase=0x501,iosize=0x04 \
