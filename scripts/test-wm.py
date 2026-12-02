@@ -22,10 +22,10 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-PANEL_DARK = (13, 21, 38)
-PANEL_LIGHT = (230, 235, 242)
-TERM_BG = (10, 15, 24)
-MENU_BG = (22, 33, 58)
+PANEL_DARK = (21, 22, 24)    # 0x151618
+PANEL_LIGHT = (248, 248, 246)  # 0xF8F8F6
+TERM_BG = (18, 19, 21)      # 0x121315
+MENU_BG = (30, 32, 34)      # 0x1E2022
 
 
 class VM:
@@ -334,9 +334,10 @@ def main():
 
         vm.click(66, 746)
         menu = vm.shot("02-launcher")
-        vm.check("launcher menu opens", px(menu, 100, 620) == MENU_BG)
+        vm.check("launcher menu opens", px(menu, 160, 520) == MENU_BG)
 
-        vm.click(66, 625)
+        # Menu rows are 30px tall under a 6px pad: Terminal is row 0.
+        vm.click(66, 516)
         time.sleep(1.5)
         term = vm.shot("03-terminal")
         vm.check("terminal window opens", px(term, 300, 300) == TERM_BG)
@@ -350,7 +351,7 @@ def main():
                  region_changed(term, ls, 80, 70, 320, 270))
 
         vm.click(66, 746)
-        vm.click(66, 659)
+        vm.click(66, 666)  # "About Zenku" is menu row 5
         time.sleep(1.0)
         about = vm.shot("05-about")
         header = px(about, 300, 120)
@@ -373,7 +374,7 @@ def main():
         vm.check("window closes", px(closed, 300, 180) == TERM_BG)
 
         vm.click(66, 746)
-        vm.click(66, 693)
+        vm.click(66, 696)  # "Theme: ..." is the last menu row
         time.sleep(0.8)
         theme = vm.shot("08-light-theme")
         vm.check("theme switches to light", px(theme, 500, 760) == PANEL_LIGHT)

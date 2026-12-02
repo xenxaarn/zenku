@@ -4,7 +4,9 @@
 #include <types.h>
 
 #define PIPE_CAPACITY 4096
-#define PIPE_MAX       8
+/* Each compositor window holds a request and an event pipe, and pty-backed
+ * terminals add more; 8 ran out with the core app suite open. */
+#define PIPE_MAX       32
 
 struct pipe;
 

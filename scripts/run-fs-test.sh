@@ -11,7 +11,7 @@ LOG=$(mktemp "${TMPDIR:-/tmp}/zenku-fs.XXXXXX")
 trap 'rm -f "$LOG"' EXIT
 
 if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
-    --wait 20 --wait-line "desktop: terminal ready" \
+    --wait 20 --wait-line "console: ready" \
     --serial-send "$(printf 'ls\rls /dev\rstat /hello.txt\rstat /dev/null\rdevtest\rcat /etc/motd\r')" \
     > "$LOG" 2>&1; then
     echo "run-fs-test: probe failed"

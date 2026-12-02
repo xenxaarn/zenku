@@ -244,25 +244,25 @@ void gui_palette(int theme, struct gui_palette *out)
         return;
     }
     if (theme == GUI_THEME_LIGHT) {
-        out->bg = 0xF4F6FA;
-        out->panel = 0xE6EBF2;
-        out->panel_alt = 0xD7DEE8;
-        out->text = 0x16213A;
-        out->dim = 0x5B6B7C;
-        out->accent = 0x2A6FDB;
-        out->accent_soft = 0x1E88E5;
-        out->edge = 0xC3CCD9;
-        out->selection = 0xBBDEFB;
+        out->bg = 0xFCFCFA;
+        out->panel = 0xF8F8F6;
+        out->panel_alt = 0xE9E8E4;
+        out->text = 0x1B1C1D;
+        out->dim = 0x6B6F73;
+        out->accent = 0x2E3033;
+        out->accent_soft = 0x53575B;
+        out->edge = 0xD7D5D0;
+        out->selection = 0xDDDCD7;
     } else {
-        out->bg = 0x0B1220;
-        out->panel = 0x0D1526;
-        out->panel_alt = 0x16213A;
-        out->text = 0xF5F7FA;
-        out->dim = 0x90A4AE;
-        out->accent = 0x2A6FDB;
-        out->accent_soft = 0x4FC3F7;
-        out->edge = 0x1E2A44;
-        out->selection = 0x1D4E89;
+        out->bg = 0x121315;
+        out->panel = 0x151618;
+        out->panel_alt = 0x1E2022;
+        out->text = 0xE8E9EA;
+        out->dim = 0x8C9095;
+        out->accent = 0xD6D8DA;
+        out->accent_soft = 0xA9ADB1;
+        out->edge = 0x2B2D30;
+        out->selection = 0x34373A;
     }
 }
 

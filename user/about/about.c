@@ -50,21 +50,22 @@ static void paint(struct gui_window *win, const struct gui_palette *pal)
     uptime[n] = '\0';
 
     gui_clear(win, pal->bg);
-    gui_gradient(win, 0, 0, win->width, 96, pal->accent, pal->panel_alt);
-    gui_fill(win, 0, 96, win->width, 2, pal->accent_soft);
+    gui_fill(win, 0, 0, win->width, 96, pal->accent);
+    gui_fill(win, 0, 96, win->width, 2, pal->panel_alt);
 
-    big_text(win, 26, 24, "Zenku", 3, 0xFFFFFF);
-    gui_text(win, 30, 64, "Desktop Foundation", 0xE8F1FF);
-    gui_text(win, win->width - 82, 26, "0.3.0", 0xFFFFFF);
+    big_text(win, 26, 24, "Zenku", 3, pal->bg);
+    gui_text(win, 30, 64, "Desktop Foundation", pal->bg);
+    gui_text(win, win->width - 82, 26, "0.3.0", pal->bg);
 
     info_row(win, 28, 118, 150, "Version", "0.3.0", pal);
-    info_row(win, 28, 150, 150, "Kernel", "Thunder 0.3.0", pal);
+    info_row(win, 28, 150, 150, "Kernel", "Thunder", pal);
     info_row(win, 28, 182, 150, "Compositor", "userland wm", pal);
-    info_row(win, 28, 214, 150, "Clients", "terminal, about", pal);
+    info_row(win, 28, 214, 150, "Apps",
+             "term, files, edit, calc, settings", pal);
     info_row(win, 28, 246, 150, "Uptime", uptime, pal);
 
     gui_text(win, 28, win->height - 40,
-             "Window protocol: pipes + shared memory", pal->dim);
+             "Minimal desktop. Pipes and shared memory.", pal->dim);
     gui_text(win, 28, win->height - 22,
              "Close from the title bar, or use the close button.", pal->dim);
 }

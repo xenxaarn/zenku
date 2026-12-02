@@ -1,6 +1,6 @@
 # Zenku — 64-bit Unix-like Kernel & Custom Bootloader
 
-**Status:** Phase 10 complete — `v0.3.0` (userland desktop: compositor, terminal, themeable windows)
+**Status:** Phase 10 complete — `v0.3.0` (userland-only desktop: compositor, core app suite, neutral dark/light themes)
 **Repository:** self-contained; all sources, build scripts, and documentation live here.
 **Plan file:** this document is the canonical project plan.
 **Target:** bootable `os.iso` for BIOS (SeaBIOS/real hardware) and UEFI (OVMF)
@@ -330,10 +330,11 @@ Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
   8×16 embedded public-domain VGA font.
 - **Console/tty**: VT100 subset (CSI cursor, erase, SGR 16 colors), 1000-line
   scrollback, canonical line discipline, echo, backspace, Ctrl-C line flush.
-- **Desktop**: the kernel keeps a boot-splash and console fallback, but once a
-  userland process maps `/dev/fb0` the kernel cursor and desktop stop drawing.
-  The `wm` compositor owns the screen, receives raw input from `/dev/input`,
-  and composites client surfaces from shared memory at 60 Hz.
+- **Desktop**: the kernel draws only a minimal boot splash and a boot console;
+  there is no kernel desktop. Once a userland process maps `/dev/fb0` the
+  kernel cursor and console stop drawing. The `wm` compositor owns the screen,
+  receives raw input from `/dev/input`, and composites client surfaces from
+  shared memory at 60 Hz.
 - **RTC**: CMOS BCD conversion, wall clock.
 - **Ramdisk block device**: read-only ext2 image from the boot protocol.
 
@@ -345,7 +346,8 @@ Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
 /bin/sh      line editor, quotes, builtins (cd, exit, help, pwd, clear)
 /bin/ls /bin/cat /bin/echo /bin/pwd /bin/ps /bin/kill
 /bin/sleep /bin/uname /bin/clear /bin/wc /bin/head
-/bin/wm /bin/term /bin/about /bin/ipctest
+/bin/wm /bin/term /bin/files /bin/edit /bin/calc /bin/settings /bin/about
+/bin/ipctest
 /usr/share/wallpapers/default.wall
 /etc/motd
 ```
@@ -355,11 +357,13 @@ Custom debug helpers (not part of the POSIX surface): `sys_procs` (for `ps`),
 * Static non-PIE ELF at `0x400000`, linked with `linker/user.ld`.
 * Shell supports pipelines (`|`), input/output redirection (`<`, `>`), and
   background execution is intentionally omitted.
-* `wm` is a userland compositor. Clients (`term`, `about`) link against
-  `user/libgui`, inherit the request/event pipes on fds 3 and 4, create a
-  named shm surface, and draw into it. The shared ABI lives in
-  `include/zenku_abi.h`; `libgui` supplies fills, gradients, frames, text, and
-  the dark/light palette.
+* `wm` is a userland compositor. Clients (`term`, `files`, `edit`, `calc`,
+  `settings`, `about`) link against `user/libgui`, inherit the request/event
+  pipes on fds 3 and 4, create a named shm surface, and draw into it. The
+  shared ABI lives in `include/zenku_abi.h`; `libgui` supplies fills,
+  gradients, frames, text, and the neutral dark/light palette. Clients can
+  also send `SET_THEME` (Settings does) and `LAUNCH` requests (Files opens
+  text files in `edit`).
 * The kernel framebuffer is a normal device (`/dev/fb0` with mmap and
   `ioctl`), so the window system is not kernel-owned. Running `wm` from the
   shell takes ownership; exiting it returns the console.
@@ -468,8 +472,6 @@ zenku/
 │   │   └── syscall.h
 │   ├── console.c
 │   ├── console.h
-│   ├── desktop.c
-│   ├── desktop.h
 │   ├── fb.c
 │   ├── fb.h
 │   ├── idle.c
@@ -805,6 +807,10 @@ stress.
 
 ### Phase 6 — Graphical desktop (≈2 sessions) — COMPLETE
 
+> Historical: this kernel-owned desktop was removed after Phase 10 in favor
+> of the userland `wm` compositor. The kernel now draws only a minimal boot
+> splash and boot console; see Phase 10.
+
 * [x] Terminal emulator window with ANSI subset, selection/focus not required.
   SGR colors, `ESC[2J` clear, `ESC[K` erase-to-end-of-line, scrollback, and
   prompt cursor are supported.
@@ -924,6 +930,14 @@ recovery-pending volumes are rejected or mounted read-only; `make check`,
   `sh` child on a pseudo-terminal so pipelines and coreutils keep working.
 * [x] `about` client with responsive reflow, and `ipctest` for the shm/pty/
   input syscall surface.
+* [x] Core app suite: `files` (directory browser that opens text files in
+  `edit` via a `LAUNCH` request), `edit` (Ctrl+S save through the VFS),
+  `calc` (fixed-point calculator), and `settings` (theme picker that
+  broadcasts `SET_THEME`, plus a system summary).
+* [x] Desktop redesign: the kernel-owned desktop (`kernel/desktop.c`) was
+  removed. The kernel now draws a minimal centered boot splash and a
+  full-screen boot console; `wm` is the only desktop. Palettes are neutral
+  grays with no blue accent; the boot console matches the dark theme.
 * [x] Kernel fixes required by preemptive GUI clients: `iretq` syscall return
   so `rcx`/`r11` survive timer preemption, PS/2 AUX drain and PIT safety net,
   framebuffer-owner tracking, and concise user page-fault reports.

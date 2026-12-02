@@ -30,27 +30,27 @@ static char g_escbuf[24];
 static int g_esclen;
 
 static const unsigned int g_palette_dark[16] = {
-    0x1C2430, 0xE06C75, 0x98C379, 0xE5C07B,
-    0x61AFEF, 0xC678DD, 0x56B6C2, 0xD8E2EA,
-    0x5C6370, 0xFF7B86, 0xB5E890, 0xFFD68A,
-    0x7FC4FF, 0xE39BFF, 0x7FD6E0, 0xFFFFFF,
+    0x1A1C1E, 0xC97C7C, 0x9DBF8A, 0xD6BE86,
+    0xB4A0C8, 0xC79BC7, 0x9DBFB8, 0xD8D9DA,
+    0x6A6D70, 0xE39A9A, 0xB8D6A6, 0xE8D2A0,
+    0xC9B6DC, 0xDCB4DC, 0xB4D6CE, 0xF2F2F0,
 };
 
 static const unsigned int g_palette_light[16] = {
-    0x3A4654, 0xB3261E, 0x2E7D32, 0x9A6700,
-    0x1565C0, 0x7B1FA2, 0x00695C, 0x1B2430,
-    0x8A98A8, 0xD32F2F, 0x388E3C, 0xB8860B,
-    0x1976D2, 0x8E24AA, 0x00796B, 0x0B1220,
+    0x3A3C3E, 0xA24242, 0x4F7A3A, 0x8A6A1F,
+    0x6B5680, 0x7B4A7B, 0x2F6F66, 0x1B1C1D,
+    0x8A8D90, 0xC05A5A, 0x6A9A52, 0xAA8428,
+    0x8A6FA6, 0x9A5F9A, 0x4A8A80, 0x0B0C0D,
 };
 
 static unsigned int default_fg(void)
 {
-    return g_theme == GUI_THEME_LIGHT ? 0x1B2430 : 0xD8E2EA;
+    return g_theme == GUI_THEME_LIGHT ? 0x1B1C1D : 0xE8E9EA;
 }
 
 static unsigned int term_bg(void)
 {
-    return g_theme == GUI_THEME_LIGHT ? 0xF7F9FC : 0x0A0F18;
+    return g_theme == GUI_THEME_LIGHT ? 0xFCFCFA : 0x121315;
 }
 
 static unsigned int palette_color(int index)
@@ -295,7 +295,7 @@ static void paint(struct gui_window *win)
         if (cursor_row >= 0 && cursor_row < rows) {
             gui_fill(win, TERM_PAD + cursor_col * 8,
                      TERM_PAD + cursor_row * 16 + 14, 8, 2,
-                     g_theme == GUI_THEME_LIGHT ? 0x2A6FDB : 0x4FC3F7);
+                     g_theme == GUI_THEME_LIGHT ? 0x2E3033 : 0xD6D8DA);
         }
     }
 
@@ -304,7 +304,7 @@ static void paint(struct gui_window *win)
     }
 }
 
-static void drain_master(int master, struct gui_window *win, bool *dirty)
+static void drain_master(int master, bool *dirty)
 {
     char buf[512];
 
@@ -433,7 +433,7 @@ int main(long argc, char **argv)
         }
 
         if (fds[1].revents & (ZENKU_POLLIN | ZENKU_POLLHUP | ZENKU_POLLERR)) {
-            drain_master(pty[0], &win, &dirty);
+            drain_master(pty[0], &dirty);
             if (fds[1].revents & ZENKU_POLLHUP) {
                 running = 0;
             }

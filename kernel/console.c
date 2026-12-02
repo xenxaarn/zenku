@@ -18,11 +18,11 @@
 #define CELL_WIDTH  8
 #define CELL_HEIGHT 16
 
-#define COLOR_BG     0x0B1220
-#define COLOR_FG     0xD7E1EA
-#define COLOR_ACCENT 0x4FC3F7
-#define COLOR_DIM    0x90A4AE
-#define COLOR_ERROR  0xFF7B72
+#define COLOR_BG     0x121315
+#define COLOR_FG     0xE8E9EA
+#define COLOR_ACCENT 0xD6D8DA
+#define COLOR_DIM    0x8C9095
+#define COLOR_ERROR  0xD06A6A
 
 static int g_x;
 static int g_y;
@@ -208,50 +208,6 @@ void console_init(int x, int y, int width, int height, int scale)
     console_clear();
 }
 
-void console_set_origin(int x, int y)
-{
-    g_x = x;
-    g_y = y;
-}
-
-void console_repaint(void)
-{
-    console_render();
-    if (!g_user_input && g_scroll_offset == 0) {
-        tty_redraw();
-    }
-}
-
-void console_resize(int x, int y, int width, int height)
-{
-    int cols = width / g_cell_w;
-    int rows = height / g_cell_h;
-
-    g_x = x;
-    g_y = y;
-    g_cols = cols > 0 ? cols : 1;
-    g_rows = rows > 0 ? rows : 1;
-
-    if (g_col >= g_cols) {
-        g_col = g_cols - 1;
-    }
-    if (g_row >= g_rows) {
-        g_row = g_rows - 1;
-    }
-    if (g_col < 0) {
-        g_col = 0;
-    }
-    if (g_row < 0) {
-        g_row = 0;
-    }
-
-    g_tty.limit = g_cols - 8;
-    if (g_tty.limit < 16) {
-        g_tty.limit = 16;
-    }
-    console_repaint();
-}
-
 static void scroll(void)
 {
     fb_scroll_up(g_x, g_y, g_cols * g_cell_w, g_rows * g_cell_h,
@@ -319,13 +275,13 @@ static void console_putc_inner(char c)
 }
 
 static const uint32_t g_ansi_colors[8] = {
-    0x5C6370, 0xFF7B72, 0x81C784, 0xFFF176,
-    0x4FC3F7, 0xBA68C8, 0x56D4DD, 0xF5F7FA,
+    0x6A6D70, 0xC97C7C, 0x9DBF8A, 0xD6BE86,
+    0xB4A0C8, 0xC79BC7, 0x9DBFB8, 0xE8E9EA,
 };
 
 static const uint32_t g_ansi_bright[8] = {
-    0x8B949E, 0xFF9B95, 0xA5D6A7, 0xFFF59D,
-    0x81D4FA, 0xCE93D8, 0x80DEEA, 0xFFFFFF,
+    0x8C9095, 0xE39A9A, 0xB8D6A6, 0xE8D2A0,
+    0xC9B6DC, 0xDCB4DC, 0xB4D6CE, 0xF2F2F0,
 };
 
 static void ansi_apply(void)

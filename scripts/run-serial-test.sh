@@ -11,7 +11,7 @@ LOG=$(mktemp "${TMPDIR:-/tmp}/zenku-serial.XXXXXX")
 trap 'rm -f "$LOG"' EXIT
 
 if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
-    --wait 20 --wait-line "desktop: terminal ready" \
+    --wait 20 --wait-line "console: ready" \
     --serial-send "help" > "$LOG" 2>&1; then
     echo "run-serial-test: probe failed"
     cat "$LOG"

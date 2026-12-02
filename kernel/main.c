@@ -6,7 +6,6 @@
 #include <boot_info.h>
 #include <compiler.h>
 #include <console.h>
-#include <desktop.h>
 #include <disk.h>
 #include <fb.h>
 #include <idle.h>
@@ -185,11 +184,23 @@ void kmain(struct boot_info *bi)
     pit_wait_ticks(10);
     kprintf("kernel: timer running (%llu ticks)\n", pit_ticks());
 
-    /* Hold the boot splash briefly, then hand the framebuffer to the desktop. */
+    /* Hold the boot splash briefly, then bring up the kernel boot console.
+     * The desktop itself is the userland compositor: type "wm" to run it. */
     fb_present();
     pit_wait_ticks(pit_frequency() / 2);
 
-    desktop_init(bi);
+    if (fb_ready() && (bi->flags & BOOT_FLAG_FONT)) {
+        console_init(0, 0, (int)fb_width(), (int)fb_height(), 1);
+        console_puts(OS_VERSION_STRING " - higher-half kernel\n");
+        console_puts("memory managers online, PS/2 keyboard and mouse ready\n");
+        console_puts("type 'help' for commands, 'wm' for the desktop\n\n");
+        console_prompt();
+        mouse_init();
+        kprintf("console: ready (%dx%d cells), mouse ready\n",
+                console_columns(), console_rows());
+    } else {
+        kprintf("console: serial only\n");
+    }
 
 #ifdef TEST_EXIT
     kprintf("kernel: ALL TESTS PASSED\n");

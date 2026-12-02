@@ -96,6 +96,8 @@ struct zenku_timespec {
 #define ZENKU_WIN_COMMIT    2
 #define ZENKU_WIN_DESTROY   3
 #define ZENKU_WIN_SET_TITLE 4
+#define ZENKU_WIN_SET_THEME 5  /* req.x: 0 = dark, 1 = light */
+#define ZENKU_WIN_LAUNCH    6  /* req.title: "path [arg]" */
 
 /* Event types. */
 #define ZENKU_WIN_EV_CONFIGURE 1

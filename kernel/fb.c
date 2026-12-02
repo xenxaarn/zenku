@@ -412,34 +412,29 @@ void fb_text(const char *s, int x, int y, int scale, uint32_t fg, uint32_t bg)
 
 void fb_splash(const struct boot_info *bi)
 {
-    static const uint32_t bars[] = {
-        0xFF5252, 0xFFB74D, 0xFFF176, 0x81C784,
-        0x4FC3F7, 0x7986CB, 0xBA68C8, 0xFFFFFF,
-    };
-    uint32_t bg = 0x0A1020;
+    uint32_t bg = 0x101113;
+    uint32_t fg = 0xE8E9EA;
+    uint32_t dim = 0x8C9095;
+    uint32_t line = 0x2B2D30;
     int width = (int)bi->fb_width;
     int height = (int)bi->fb_height;
+    int cx = width / 2;
+    int cy = height / 2;
+    int tx;
 
     fb_clear(bg);
 
-    fb_fill_rect(0, 0, width, 6, 0x2A6FDB);
-    fb_fill_rect(0, height - 6, width, 6, 0x2A6FDB);
+    /* Centered wordmark with a quiet rule underneath: no chrome, no color. */
+    tx = cx - (5 * 8 * 6) / 2;
+    fb_text("ZENKU", tx, cy - 96, 6, fg, bg);
+    fb_text("Thunder", cx - (7 * 8 * 2) / 2, cy - 18, 2, dim, bg);
 
-    fb_text("ZENKU", 64, 72, 6, 0xFFFFFF, bg);
-    fb_text("Thunder", 68, 180, 3, 0x4FC3F7, bg);
-    fb_text("higher-half kernel running", 68, 236, 2, 0xB0BEC5, bg);
+    fb_fill_rect(cx - 120, cy + 20, 240, 1, line);
 
-    fb_text(OS_VERSION_STRING, 68, 290, 1, 0x90A4AE, bg);
+    fb_text(OS_VERSION_STRING, cx - ((int)strlen(OS_VERSION_STRING) * 8) / 2,
+            cy + 40, 1, dim, bg);
 
-    for (unsigned i = 0; i < ARRAY_SIZE(bars); i++) {
-        fb_fill_rect(68 + (int)i * 48, 330, 40, 40, bars[i]);
-    }
-
-    fb_text("serial: COM1 115200 8N1", 68, 400, 1, 0x78909C, bg);
-    fb_text("starting desktop...", 68, 424, 1, 0x90A4AE, bg);
-
-    /* Progress bar: a visible hand-off point between firmware and desktop. */
-    fb_fill_rect(68, 452, width - 136, 6, 0x1E2A44);
-    fb_fill_rect(68, 452, (width - 136) * 3 / 4, 6, 0x2A6FDB);
-    fb_fill_rect(68, 452, (width - 136) / 4, 6, 0x4FC3F7);
+    /* Minimal progress bar. */
+    fb_fill_rect(cx - 120, cy + 92, 240, 4, line);
+    fb_fill_rect(cx - 120, cy + 92, 180, 4, fg);
 }

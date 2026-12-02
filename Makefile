@@ -12,7 +12,7 @@ STAGE3_ASMS  := boot/stage3/entry.asm
 STAGE3_LD    := linker/stage3.ld
 
 KERNEL_CSRCS := kernel/main.c kernel/fb.c kernel/panic.c \
-                kernel/console.c kernel/desktop.c kernel/tty.c kernel/disk.c \
+                kernel/console.c kernel/tty.c kernel/disk.c \
                 kernel/input.c \
                 kernel/arch/x86_64/gdt.c kernel/arch/x86_64/idt.c \
                 kernel/arch/x86_64/irq.c kernel/arch/x86_64/cpu.c \
@@ -79,6 +79,10 @@ USER_IPCTEST_ELF := $(BUILD)/user/ipctest.elf
 USER_WM_ELF     := $(BUILD)/user/wm.elf
 USER_TERM_ELF   := $(BUILD)/user/term.elf
 USER_ABOUT_ELF  := $(BUILD)/user/about.elf
+USER_FILES_ELF  := $(BUILD)/user/files.elf
+USER_EDIT_ELF   := $(BUILD)/user/edit.elf
+USER_CALC_ELF   := $(BUILD)/user/calc.elf
+USER_SETTINGS_ELF := $(BUILD)/user/settings.elf
 USER_BIN_DIR    := $(BUILD)/user/bin
 
 USER_LIBC_SRCS  := libc/src/string.c libc/src/stdlib.c libc/src/stdio.c \
@@ -359,6 +363,26 @@ $(USER_ABOUT_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/about/ab
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/about/about.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
 
+$(USER_FILES_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/files/files.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/files/files.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(USER_EDIT_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/edit/edit.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/edit/edit.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(USER_CALC_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/calc/calc.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/calc/calc.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(USER_SETTINGS_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/settings/settings.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/settings/settings.o $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
 $(WALLPAPER): $(WALLPAPER_PNG) scripts/mkwallpaper.py | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
 	python3 scripts/mkwallpaper.py $< $@
@@ -370,6 +394,8 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
            $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
+           $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
+           $(USER_SETTINGS_ELF) \
            $(WALLPAPER) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(USER_BIN_DIR)
 	cp $(USER_ECHO_ELF) $(USER_BIN_DIR)/echo
@@ -393,6 +419,10 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_WM_ELF) $(USER_BIN_DIR)/wm
 	cp $(USER_TERM_ELF) $(USER_BIN_DIR)/term
 	cp $(USER_ABOUT_ELF) $(USER_BIN_DIR)/about
+	cp $(USER_FILES_ELF) $(USER_BIN_DIR)/files
+	cp $(USER_EDIT_ELF) $(USER_BIN_DIR)/edit
+	cp $(USER_CALC_ELF) $(USER_BIN_DIR)/calc
+	cp $(USER_SETTINGS_ELF) $(USER_BIN_DIR)/settings
 	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 16 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER)
 
 $(ROOTFS_TEST): $(KERNEL_TEST_ELF) scripts/mkrootfs.sh | $(BUILD)/dirs

@@ -59,16 +59,37 @@ struct theme {
 
 static const struct theme g_themes[2] = {
     {
-        0x0A1020, 0x122036, 0x0D1526, 0x16213A, 0x1E2A44,
-        0xF5F7FA, 0x90A4AE, 0x2A6FDB, 0x4FC3F7,
-        0x16213A, 0x101827, 0x0B1220, 0x1E2A44, 0x05070C, 0xE05252,
+        0x0E0F10, 0x17181A, 0x151618, 0x1E2022, 0x2A2C2F,
+        0xE8E9EA, 0x8C9095, 0xD6D8DA, 0xA9ADB1,
+        0x222427, 0x17181A, 0x121315, 0x2B2D30, 0x050506, 0xD06A6A,
     },
     {
-        0xE8EEF7, 0xD7E2F0, 0xE6EBF2, 0xD7DEE8, 0xC3CCD9,
-        0x16213A, 0x5B6B7C, 0x2A6FDB, 0x1E88E5,
-        0xDCE6F3, 0xE9EEF6, 0xFAFBFD, 0xC3CCD9, 0x9AA7B8, 0xC0392B,
+        0xF4F3F0, 0xE9E7E2, 0xF8F8F6, 0xE9E8E4, 0xD7D5D0,
+        0x1B1C1D, 0x6B6F73, 0x2E3033, 0x53575B,
+        0xE6E5E1, 0xF1F0EC, 0xFCFCFA, 0xD7D5D0, 0xBDBCB8, 0xB84C4C,
     },
 };
+
+struct wm_app {
+    const char *title;
+    const char *path;
+    int w;
+    int h;
+};
+
+static const struct wm_app g_apps[] = {
+    { "Terminal",    "/bin/term",     760, 460 },
+    { "Files",       "/bin/files",    660, 470 },
+    { "Text Editor", "/bin/edit",     720, 500 },
+    { "Calculator",  "/bin/calc",     340, 440 },
+    { "Settings",    "/bin/settings", 560, 440 },
+    { "About Zenku", "/bin/about",    520, 360 },
+};
+
+#define APP_COUNT ((int)(sizeof(g_apps) / sizeof(g_apps[0])))
+#define MENU_ROW  30
+#define MENU_PAD  6
+#define MENU_W    204
 
 struct screen {
     struct zenku_fb_info info;
@@ -145,6 +166,10 @@ static uint8_t g_alt;
 static uint8_t g_caps;
 static uint8_t g_extended;
 static unsigned int g_buttons;
+
+static int spawn_client(const char *path, const char *arg, const char *title,
+                        int w, int h);
+static void apply_theme(int theme);
 
 static void print(const char *s)
 {
@@ -561,13 +586,13 @@ static void draw_window(struct wm_window *w)
     fill(fx + 1, fy + 1, w->w, 2, w->focused ? t->accent_soft : t->edge);
     fill(fx + 1, fy + WM_TITLE_H, w->w, w->h, t->window_bg);
 
-    title_color = w->focused ? (g_theme ? t->text : 0xF5F7FA) : t->dim;
+    title_color = w->focused ? t->text : t->dim;
     text_n(fx + 12, fy + 7, w->title,
            (w->w - 46) / 8 > 0 ? (w->w - 46) / 8 : 0, title_color);
 
     /* close control */
     fill(fx + fw - WM_CLOSE_SIZE - 7, fy + 8, WM_CLOSE_SIZE,
-         WM_CLOSE_SIZE, 0x3A2230);
+         WM_CLOSE_SIZE, t->title_active);
     text(fx + fw - WM_CLOSE_SIZE - 4, fy + 7, "x", t->danger);
 
     draw_client(w);
@@ -687,8 +712,8 @@ static void draw_panel(void)
     fill(0, py + WM_PANEL_H - 1, sw, 1, t->panel_line);
 
     /* launcher button */
-    fill(10, py + 8, 112, 28, g_menu_open ? t->accent : t->panel_alt);
-    fill(18, py + 14, 14, 16, t->accent_soft);
+    fill(10, py + 8, 112, 28, g_menu_open ? t->panel_alt : t->panel);
+    fill(18, py + 14, 14, 16, t->accent);
     fill(21, py + 17, 8, 10, t->panel);
     text(40, py + 14, "ZENKU", t->text);
 
@@ -706,8 +731,11 @@ static void draw_panel(void)
             break;
         }
         fill(task_x, py + 8, tw - 6, 28,
-             w->focused ? t->accent : t->panel_alt);
-        text_n(task_x + 8, py + 14, w->title, (tw - 22) / 8, t->text);
+             w->focused ? t->title_active : t->panel_alt);
+        if (w->focused) {
+            fill(task_x, py + 8, 2, 28, t->accent);
+        }
+        text_n(task_x + 10, py + 14, w->title, (tw - 24) / 8, t->text);
         task_x += tw;
     }
 
@@ -715,37 +743,41 @@ static void draw_panel(void)
     panel_clock(clock_text);
     fill(sw - 78, py + 8, 68, 28, t->panel_alt);
     text(sw - 70, py + 14, clock_text, t->text);
-    fill(sw - 20, py + 18, 8, 8, t->accent_soft);
+    fill(sw - 20, py + 18, 8, 8, t->accent);
 }
 
 static void draw_menu(void)
 {
     const struct theme *t = theme();
-    int sw = (int)g_scr.info.width;
     int sh = (int)g_scr.info.height;
     int mx = 10;
-    int mw = 196;
-    int mh = 3 * 34 + 8;
+    int mh = (APP_COUNT + 1) * MENU_ROW + MENU_PAD * 2;
     int my = sh - WM_PANEL_H - mh - 6;
 
     if (!g_menu_open) {
         return;
     }
-    (void)sw;
-    fill(mx, my, mw, mh, t->panel_alt);
-    fill(mx, my, mw, 1, t->accent_soft);
-    fill(mx, my, 1, mh, t->edge);
-    fill(mx + mw - 1, my, 1, mh, t->edge);
-    fill(mx, my + mh - 1, mw, 1, t->edge);
+    fill(mx, my, MENU_W, mh, t->panel_alt);
+    fill(mx, my, MENU_W, 2, t->accent);
+    fill(mx, my + mh - 1, MENU_W, 1, t->edge);
+    fill(mx + MENU_W - 1, my, 1, mh, t->edge);
 
-    fill(mx + 10, my + 10, 16, 16, t->accent);
-    text(mx + 34, my + 10, "Terminal", t->text);
-    fill(mx + 10, my + 44, 16, 16, t->accent_soft);
-    text(mx + 34, my + 44, "About Zenku", t->text);
-    fill(mx + 10, my + 78, 16, 16,
-         g_theme ? 0xD7DEE8 : 0x25324A);
-    text(mx + 34, my + 78, g_theme ? "Theme: Light" : "Theme: Dark",
-         t->text);
+    for (int i = 0; i < APP_COUNT; i++) {
+        int iy = my + MENU_PAD + i * MENU_ROW;
+
+        fill(mx + 12, iy + 8, 14, 14, t->accent_soft);
+        fill(mx + 14, iy + 10, 10, 10, t->panel_alt);
+        text(mx + 36, iy + 7, g_apps[i].title, t->text);
+    }
+
+    {
+        int iy = my + MENU_PAD + APP_COUNT * MENU_ROW;
+
+        fill(mx + 12, iy + 8, 14, 14, t->accent);
+        fill(mx + 15, iy + 11, 8, 8, t->panel_alt);
+        text(mx + 36, iy + 7, g_theme ? "Theme: Light" : "Theme: Dark",
+             t->text);
+    }
 }
 
 static void draw_notify(void)
@@ -1085,6 +1117,60 @@ static void handle_request(int slot, const struct zenku_win_req *req)
         w->title[sizeof(w->title) - 1] = '\0';
         repaint();
         break;
+    case ZENKU_WIN_SET_THEME:
+        apply_theme(req->x);
+        repaint();
+        break;
+    case ZENKU_WIN_LAUNCH: {
+        char line[ZENKU_WIN_TITLE];
+        char *arg = 0;
+        const char *base;
+        const char *title = "Window";
+        int ww = 720;
+        int wh = 480;
+
+        memcpy(line, req->title, sizeof(line) - 1);
+        line[sizeof(line) - 1] = '\0';
+        for (int i = 0; line[i]; i++) {
+            if (line[i] == ' ') {
+                line[i] = '\0';
+                arg = line + i + 1;
+                break;
+            }
+        }
+        if (strncmp(line, "/bin/", 5) != 0) {
+            break;
+        }
+        base = line + 5;
+        if (strcmp(base, "edit") == 0) {
+            title = "Text Editor";
+            ww = 720;
+            wh = 500;
+        } else if (strcmp(base, "files") == 0) {
+            title = "Files";
+            ww = 660;
+            wh = 470;
+        } else if (strcmp(base, "calc") == 0) {
+            title = "Calculator";
+            ww = 340;
+            wh = 440;
+        } else if (strcmp(base, "settings") == 0) {
+            title = "Settings";
+            ww = 560;
+            wh = 440;
+        } else if (strcmp(base, "term") == 0) {
+            title = "Terminal";
+            ww = 760;
+            wh = 460;
+        } else if (strcmp(base, "about") == 0) {
+            title = "About Zenku";
+            ww = 520;
+            wh = 360;
+        }
+        spawn_client(line, arg, title, ww, wh);
+        repaint();
+        break;
+    }
     default:
         break;
     }
@@ -1129,7 +1215,8 @@ static void pump_requests(int slot)
     }
 }
 
-static int spawn_client(const char *path, const char *title, int w, int h)
+static int spawn_client(const char *path, const char *arg, const char *title,
+                        int w, int h)
 {
     int slot = -1;
     int req_pipe[2];
@@ -1159,10 +1246,11 @@ static int spawn_client(const char *path, const char *title, int w, int h)
             sys_close(fd);
         }
         {
-            char *argv[2];
+            char *argv[3];
 
             argv[0] = (char *)path;
-            argv[1] = 0;
+            argv[1] = (char *)arg;
+            argv[2] = 0;
             sys_execve(path, argv, 0);
         }
         sys_exit(127);
@@ -1193,38 +1281,45 @@ static int spawn_client(const char *path, const char *title, int w, int h)
     return slot;
 }
 
+static void apply_theme(int theme)
+{
+    theme &= 1;
+    if (theme == g_theme) {
+        return;
+    }
+    g_theme = theme;
+    for (int i = 0; i < WM_MAX_WINDOWS; i++) {
+        if (g_windows[i].used && g_windows[i].created) {
+            send_event(&g_windows[i], ZENKU_WIN_EV_THEME, 0, 0, 0, g_theme);
+        }
+    }
+    notify(g_theme ? "Light theme" : "Dark theme");
+}
+
 static void menu_click(int mx, int my)
 {
     int sh = (int)g_scr.info.height;
-    int mh = 3 * 34 + 8;
+    int mh = (APP_COUNT + 1) * MENU_ROW + MENU_PAD * 2;
     int my0 = sh - WM_PANEL_H - mh - 6;
     int item;
 
-    if (mx < 10 || mx >= 10 + 196 || my < my0 || my >= my0 + mh) {
+    if (mx < 10 || mx >= 10 + MENU_W || my < my0 || my >= my0 + mh) {
         g_menu_open = false;
         repaint();
         return;
     }
-    item = (my - my0) / 34;
-    if (item < 0 || item > 2) {
+    item = (my - my0 - MENU_PAD) / MENU_ROW;
+    if (item < 0 || item > APP_COUNT) {
         g_menu_open = false;
         repaint();
         return;
     }
     g_menu_open = false;
-    if (item == 0) {
-        spawn_client("/bin/term", "Terminal", 720, 440);
-    } else if (item == 1) {
-        spawn_client("/bin/about", "About Zenku", 520, 360);
-    } else if (item == 2) {
-        g_theme ^= 1;
-        for (int i = 0; i < WM_MAX_WINDOWS; i++) {
-            if (g_windows[i].used && g_windows[i].created) {
-                send_event(&g_windows[i], ZENKU_WIN_EV_THEME, 0, 0, 0,
-                           g_theme);
-            }
-        }
-        notify(g_theme ? "Light theme" : "Dark theme");
+    if (item < APP_COUNT) {
+        spawn_client(g_apps[item].path, 0, g_apps[item].title,
+                     g_apps[item].w, g_apps[item].h);
+    } else {
+        apply_theme(g_theme ^ 1);
     }
     repaint();
 }

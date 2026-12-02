@@ -37,7 +37,7 @@ The result boots from one `build/os.iso` image on either firmware path.
 | **Processes** | Per-process address spaces, COW `fork`, `execve`, blocking `wait4`, `brk`, `mmap`/`munmap`, guarded stacks, 100 Hz round-robin. |
 | **Storage** | Read-only ext2 root plus a writable ext2 volume at `/data`, discovered through PCI/AHCI or legacy PATA, with MBR/GPT parsing, a POSIX-style VFS, devfs, and 4 KiB pipes with `EAGAIN`, `EPIPE`, and EOF. |
 | **Userland** | Freestanding libc, shared `crt0`, `/init`, `/bin/sh` with pipelines and `>`/`>>` redirection, coreutils including `mkdir`, `rm`, `touch`, `sync`, and `poweroff`, plus a shared GUI toolkit (`libgui`). |
-| **Desktop** | Userland compositor `wm` with a launcher, `term` terminal, `about` window, dark/light themes, wallpaper, drag/resize/close chrome, taskbar, RTC top bar, and a 60 Hz dirty-rect blit path. |
+| **Desktop** | Userland compositor `wm` with a launcher, taskbar, and clock; core apps (`term`, `files`, `edit`, `calc`, `settings`, `about`); neutral dark/light themes, wallpaper, drag/resize/close chrome, and a 60 Hz dirty-rect blit path. The kernel draws only a minimal boot splash and boot console. |
 | **IPC** | Named shared-memory objects, a window request/event protocol over inherited pipes, `/dev/input` event queues with `poll`, pseudo-terminals for `term`, `ioctl`, and `clock_gettime`. |
 | **Firmware** | ACPI RSDP/FADT discovery on both paths; S5 poweroff with FADT, 8042, and PCI reset fallbacks. |
 | **Verification** | Native string/ext2/writer tests plus BIOS, UEFI, fault, input, serial, filesystem, storage-persistence, syscall, process, shell, and desktop QEMU suites. |
@@ -62,7 +62,7 @@ BIOS / SeaBIOS                            UEFI / OVMF
                              ├─ execution: ELF loader, syscalls, user copies
                              ├─ processes: scheduler, COW fork, exec, wait
                              ├─ hardening: NX, SMEP/SMAP, W^X, heap redzones
-                             └─ desktop: userland wm, term, about, libgui
+                             └─ desktop: userland wm, core apps, libgui
 ```
 
 | Region | Virtual address | Purpose |
@@ -137,7 +137,7 @@ make check      # syntax checks; make check-link adds link checks
 | `make test-user` | Ring-3 entry, syscalls, `brk`/`mmap`, usercopy, and W^X |
 | `make test-proc` | `fork`, `exec`, `wait`, pipes, preemption, and COW stress |
 | `make test-sh` | Shell builtins, coreutils, and pipelines |
-| `make test-wm` | Desktop compositor: launcher, terminal, About, drag, close, theme, and page-fault checks |
+| `make test-wm` | Desktop compositor: launcher, terminal, About, drag, close, theme, and page-fault checks (writes review screenshots) |
 | `make test-uefi` | OVMF boots `BOOTX64.EFI` into the same kernel and userland |
 | `make test-disk-ahci` | Writes to `/data` over AHCI, reboots, and verifies persistence |
 | `make test-disk-pata` | The same persistence check over legacy PATA |
@@ -214,21 +214,25 @@ writable mount. The coreutils include `mkdir`, `rm`, `touch`, and `sync`.
 
 ### Userland desktop
 
-From the shell, run `wm` to hand the framebuffer to the userland compositor:
+The desktop is entirely userland: the kernel keeps only a minimal boot splash
+and a serial/boot console. From the shell, run `wm` to hand the framebuffer to
+the compositor:
 
 ```text
 sh> wm
 ```
 
-`wm` draws the wallpaper and top bar (uptime, CMOS clock, task count, memory
-use), then opens a `term` window backed by a pseudo-terminal. Click `menu` in
-the top bar to launch another `term` or the `about` window, or click a taskbar
-entry to focus an existing window. Drag a title bar to move a window, drag the
-bottom-right grip to resize it, and use the red button to close it. The loop
-button switches between the dark and light themes; every connected client
-repaints from the same palette. The compositor keeps a 60 Hz dirty-rect blit
-path, and the kernel stops drawing its own cursor and console once `wm` owns
-the framebuffer.
+`wm` draws the wallpaper and a taskbar with a launcher, task list, and CMOS
+clock. The launcher opens the core apps — **Terminal** (`term`, a
+pseudo-terminal shell), **Files** (directory browser that opens text files in
+the editor), **Text Editor** (`edit`, Ctrl+S saves through the VFS),
+**Calculator**, **Settings** (theme picker plus system summary), and **About
+Zenku**. Drag a title bar to move a window, drag the bottom-right grip to
+resize it, and use the close button in the title bar. The launcher's theme
+row — or Settings — switches between the neutral dark and light palettes; every
+connected client repaints from the same palette. The compositor keeps a 60 Hz
+dirty-rect blit path, and the kernel stops drawing its own cursor and console
+once `wm` owns the framebuffer.
 
 ## Repository layout
 
@@ -239,7 +243,8 @@ drivers/     PIC, PIT, PS/2, mouse, serial, RTC, ACPI, PCI, AHCI, and PATA
 fs/          shared ext2 reader, kernel-only ext2 writer, and partition parser
 lib/         freestanding string and kernel I/O helpers
 libc/        userland C library and syscall ABI
-user/        crt0, init, shell, coreutils, wm compositor, term, about, libgui
+user/        crt0, init, shell, coreutils, wm compositor, term, files, edit,
+             calc, settings, about, libgui
 assets/      source wallpaper artwork
 include/     kernel and boot ABI headers, including the window/input ABI
 linker/      kernel, stage3, and user linker scripts

@@ -60,7 +60,7 @@ check "uefi: ROOT.EXT2 loaded"
 check "uefi: e820 "
 check "ZENKU KERNEL OK"
 check "kernel: firmware UEFI"
-check "desktop: terminal ready"
+check "console: ready"
 check "commands: help"
 check "user: /init returned to the kernel"
 
