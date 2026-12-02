@@ -128,6 +128,14 @@ struct wm_window {
 };
 
 static struct screen g_scr;
+
+/* Double buffering: draw into g_back, then copy the dirty rect to the
+ * scanned-out framebuffer (g_front) in one pass so partial redraws never tear. */
+static unsigned int *g_front;
+static int g_dirty_x0;
+static int g_dirty_y0;
+static int g_dirty_x1;
+static int g_dirty_y1;
 static struct wm_window g_windows[WM_MAX_WINDOWS];
 static unsigned int g_next_id = 1;
 static int g_top_z;
@@ -155,6 +163,15 @@ static unsigned int g_saved[CURSOR_W * CURSOR_H];
 static int g_cursor_x;
 static int g_cursor_y;
 static int g_cursor_visible;
+
+/* Save-under buffer for the window being dragged or resized: the framebuffer
+ * content beneath its frame, so a move restores the background instead of
+ * re-blitting the wallpaper (which made the window flicker). */
+static unsigned int *g_drag_save;
+static int g_drag_save_x;
+static int g_drag_save_y;
+static int g_drag_save_w;
+static int g_drag_save_h;
 
 static int g_clip_x0;
 static int g_clip_y0;
@@ -186,6 +203,8 @@ static unsigned int g_buttons;
 static int spawn_client(const char *path, const char *arg, const char *title,
                         int w, int h, int app);
 static void apply_theme(int theme);
+static void drag_save_begin(struct wm_window *w);
+static void drag_save_free(void);
 
 static void print(const char *s)
 {
@@ -274,8 +293,63 @@ static void clip_set(int x, int y, int w, int h)
     }
 }
 
+static void mark_dirty(int x, int y, int w, int h)
+{
+    int width = (int)g_scr.info.width;
+    int height = (int)g_scr.info.height;
+
+    if (x < 0) {
+        w += x;
+        x = 0;
+    }
+    if (y < 0) {
+        h += y;
+        y = 0;
+    }
+    if (x + w > width) {
+        w = width - x;
+    }
+    if (y + h > height) {
+        h = height - y;
+    }
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    if (x < g_dirty_x0) {
+        g_dirty_x0 = x;
+    }
+    if (y < g_dirty_y0) {
+        g_dirty_y0 = y;
+    }
+    if (x + w > g_dirty_x1) {
+        g_dirty_x1 = x + w;
+    }
+    if (y + h > g_dirty_y1) {
+        g_dirty_y1 = y + h;
+    }
+}
+
+static void present(void)
+{
+    if (!g_front || g_dirty_x0 >= g_dirty_x1 || g_dirty_y0 >= g_dirty_y1) {
+        return;
+    }
+    for (int row = g_dirty_y0; row < g_dirty_y1; row++) {
+        unsigned long off = (unsigned long)row *
+                            (unsigned long)g_scr.pitch_px + g_dirty_x0;
+
+        memcpy(g_front + off, g_scr.pixels + off,
+               (size_t)(g_dirty_x1 - g_dirty_x0) * sizeof(unsigned int));
+    }
+    g_dirty_x0 = (int)g_scr.info.width;
+    g_dirty_y0 = (int)g_scr.info.height;
+    g_dirty_x1 = 0;
+    g_dirty_y1 = 0;
+}
+
 static void fill(int x, int y, int w, int h, unsigned int rgb)
 {
+    mark_dirty(x, y, w, h);
     unsigned int color = pack(rgb);
     int x0 = x < g_clip_x0 ? g_clip_x0 : x;
     int y0 = y < g_clip_y0 ? g_clip_y0 : y;
@@ -491,6 +565,7 @@ static void draw_icon(int index, int x, int y)
     if (!g_icons_ready || index < 0 || index >= g_icon_count) {
         return;
     }
+    mark_dirty(x, y, g_icon_w, g_icon_h);
     src = g_icons +
           (unsigned long)index * (unsigned long)g_icon_w *
           (unsigned long)g_icon_h * 4ul;
@@ -541,6 +616,7 @@ static void wallpaper(int x, int y, int w, int h)
     int width = (int)g_scr.info.width;
     const struct theme *t = theme();
 
+    mark_dirty(x, y, w, h);
     if (g_wall_ready) {
         int x0 = x < g_clip_x0 ? g_clip_x0 : x;
         int y0 = y < g_clip_y0 ? g_clip_y0 : y;
@@ -614,6 +690,7 @@ static void text(int x, int y, const char *s, unsigned int rgb)
     int x0 = x;
     int y0 = y;
 
+    mark_dirty(x, y, (int)strlen(s) * 8, 16);
     while (*s) {
         const unsigned char *bitmap =
             zenku_font8x16 + (unsigned char)*s * 16;
@@ -685,6 +762,7 @@ static void draw_client(struct wm_window *w)
     if ((unsigned long)w->pixels < 0x600000000000UL) {
         return;
     }
+    mark_dirty(dx, dy, w->w, w->h);
 
     if (sx0 < dx) {
         sx0 = dx;
@@ -962,6 +1040,7 @@ static void draw_menu(void)
             int cyr = cy + MENU_CELL / 2;
             int r = 11;
 
+            mark_dirty(cxr - r, cyr - r, r * 2 + 1, r * 2 + 1);
             for (int yy = -r; yy <= r; yy++) {
                 for (int xx = -r; xx <= r; xx++) {
                     if (xx * xx + yy * yy <= r * r) {
@@ -1002,6 +1081,7 @@ static void draw_cursor(void)
     if (!g_cursor_visible) {
         return;
     }
+    mark_dirty(g_cursor_x, g_cursor_y, CURSOR_W, CURSOR_H);
     for (int row = 0; row < CURSOR_H; row++) {
         for (int col = 0; col < CURSOR_W; col++) {
             int x = g_cursor_x + col;
@@ -1033,6 +1113,7 @@ static void cursor_hide(void)
     if (!g_cursor_visible) {
         return;
     }
+    mark_dirty(g_cursor_x, g_cursor_y, CURSOR_W, CURSOR_H);
     for (int row = 0; row < CURSOR_H; row++) {
         for (int col = 0; col < CURSOR_W; col++) {
             int x = g_cursor_x + col;
@@ -1081,6 +1162,8 @@ static void repaint(void)
         g_running = 0;
         return;
     }
+    /* A full repaint invalidates any save-under background. */
+    drag_save_free();
     cursor_hide();
     clip_reset();
     wallpaper(0, 0, (int)g_scr.info.width,
@@ -1092,23 +1175,28 @@ static void repaint(void)
     cursor_show();
 }
 
-static void repair(int x, int y, int w, int h)
+/* Redraw the region without touching the cursor; callers that are already
+ * inside a cursor_hide()/cursor_show() pair use this directly. */
+static void repair_region(int x, int y, int w, int h)
 {
     int sh = (int)g_scr.info.height;
-    bool panel_hit;
 
-    cursor_hide();
     clip_reset();
     clip_set(x, y, w, h);
     wallpaper(x, y, w, h);
     draw_windows();
-    panel_hit = y + h > sh - WM_PANEL_H;
-    if (panel_hit) {
+    if (y + h > sh - WM_PANEL_H) {
         draw_panel();
     }
     draw_menu();
     draw_notify();
     clip_reset();
+}
+
+static void repair(int x, int y, int w, int h)
+{
+    cursor_hide();
+    repair_region(x, y, w, h);
     cursor_show();
 }
 
@@ -1215,6 +1303,40 @@ static void focus_slot(int slot, bool raise)
     }
 }
 
+/* Focus a freshly created window without a full repaint: repaint only the
+ * title bars that lost focus, then draw the new window on top. */
+static void focus_new_window(struct wm_window *w)
+{
+    cursor_hide();
+    for (int i = 0; i < WM_MAX_WINDOWS; i++) {
+        struct wm_window *o = &g_windows[i];
+
+        if (o == w || !o->used || !o->created || !o->focused) {
+            continue;
+        }
+        o->focused = false;
+        send_event(o, ZENKU_WIN_EV_FOCUS, 0, 0, 0, 0);
+        {
+            int fx = window_frame_x(o);
+            int fy = window_frame_y(o);
+            int fw = window_frame_w(o);
+
+            clip_reset();
+            clip_set(fx, fy, fw, WM_TITLE_H + WM_BORDER);
+            wallpaper(fx, fy, fw, WM_TITLE_H + WM_BORDER);
+            draw_windows();
+            clip_reset();
+        }
+    }
+    w->focused = true;
+    send_event(w, ZENKU_WIN_EV_FOCUS, 0, 0, 0, 1);
+    w->z = ++g_top_z;
+    clip_reset();
+    draw_window(w);
+    clip_reset();
+    cursor_show();
+}
+
 static void clamp_window(struct wm_window *w)
 {
     int sh = (int)g_scr.info.height;
@@ -1286,7 +1408,7 @@ static void handle_create(struct wm_window *w, const struct zenku_win_req *req)
                (unsigned int)w->w, w->h);
     send_event(w, ZENKU_WIN_EV_THEME, 0, 0, 0, g_theme);
     send_event(w, ZENKU_WIN_EV_FOCUS, 0, 0, 0, 1);
-    focus_slot(slot_of(w), true);
+    focus_new_window(w);
 }
 
 static void handle_request(int slot, const struct zenku_win_req *req)
@@ -1298,11 +1420,15 @@ static void handle_request(int slot, const struct zenku_win_req *req)
         handle_create(w, req);
         break;
     case ZENKU_WIN_COMMIT: {
-        int fx = window_frame_x(w);
-        int fy = window_frame_y(w);
-
-        if (w->created) {
-            repair(fx, fy, window_frame_w(w), window_frame_h(w));
+        /* Only the client surface changed, so redraw the windows over the
+         * client rect (respecting z-order) without touching the wallpaper. */
+        if (w->created && w->pixels) {
+            cursor_hide();
+            clip_reset();
+            clip_set(w->x, w->y, w->w, w->h);
+            draw_windows();
+            clip_reset();
+            cursor_show();
         }
         break;
     }
@@ -1586,6 +1712,7 @@ static void window_button(struct wm_window *w, int slot, int mx, int my,
             g_drag_slot = slot;
             g_grab_dx = mx - w->x;
             g_grab_dy = my - w->y;
+            drag_save_begin(w);
             return;
         }
         if (!w->fixed && mx >= w->x + w->w - WM_GRIP_SIZE &&
@@ -1678,6 +1805,7 @@ static void mouse_button(int button, int down)
     if (button == ZENKU_BTN_LEFT && !down) {
         if (g_drag_slot >= 0) {
             g_drag_slot = -1;
+            drag_save_free();
             return;
         }
         if (g_resize_slot >= 0) {
@@ -1708,6 +1836,139 @@ static void mouse_button(int button, int down)
     }
 }
 
+/* Rect covered by a window frame plus its drop shadow. The size is fixed by
+ * the window, not its position, so the save-under buffer stays consistent;
+ * the blits clip to the screen instead. */
+static void window_drag_rect(const struct wm_window *w, int *rx, int *ry,
+                             int *rw, int *rh)
+{
+    *rx = window_frame_x(w);
+    *ry = window_frame_y(w);
+    *rw = window_frame_w(w) + 6;
+    *rh = window_frame_h(w) + 8;
+}
+
+static void drag_save_free(void)
+{
+    if (g_drag_save) {
+        sys_munmap(g_drag_save,
+                   (size_t)g_drag_save_w * (size_t)g_drag_save_h * 4ul);
+        g_drag_save = 0;
+    }
+}
+
+static void drag_save_capture(struct wm_window *w)
+{
+    int rx;
+    int ry;
+    int rw;
+    int rh;
+    int width = (int)g_scr.info.width;
+    int height = (int)g_scr.info.height;
+
+    if (!g_drag_save) {
+        return;
+    }
+    window_drag_rect(w, &rx, &ry, &rw, &rh);
+    if (rw != g_drag_save_w || rh != g_drag_save_h) {
+        return;
+    }
+    for (int row = 0; row < rh; row++) {
+        int sy = ry + row;
+        unsigned int *d = g_drag_save + (unsigned long)row * (unsigned long)rw;
+
+        if (sy < 0 || sy >= height) {
+            continue;
+        }
+        for (int col = 0; col < rw; col++) {
+            int sx = rx + col;
+
+            if (sx < 0 || sx >= width) {
+                continue;
+            }
+            d[col] = g_scr.pixels[(unsigned long)sy *
+                                  (unsigned long)g_scr.pitch_px + sx];
+        }
+    }
+    g_drag_save_x = rx;
+    g_drag_save_y = ry;
+}
+
+static void drag_save_begin(struct wm_window *w)
+{
+    int rx;
+    int ry;
+    int rw;
+    int rh;
+    size_t bytes;
+
+    drag_save_free();
+    window_drag_rect(w, &rx, &ry, &rw, &rh);
+    if (rw <= 0 || rh <= 0) {
+        return;
+    }
+    bytes = (size_t)rw * (size_t)rh * sizeof(unsigned int);
+    g_drag_save = (unsigned int *)sys_mmap(0, bytes,
+                                           PROT_READ | PROT_WRITE,
+                                           MAP_PRIVATE | MAP_ANONYMOUS,
+                                           -1, 0);
+    if (g_drag_save == MAP_FAILED) {
+        g_drag_save = 0;
+        return;
+    }
+    g_drag_save_w = rw;
+    g_drag_save_h = rh;
+
+    /* Capture the background under the window: rebuild the wallpaper and the
+     * other windows in its rect (so the dragged window's own pixels are not
+     * saved), grab that, then draw the window back on top. */
+    cursor_hide();
+    clip_reset();
+    clip_set(rx, ry, rw, rh);
+    wallpaper(rx, ry, rw, rh);
+    sort_windows();
+    for (int i = 0; i < window_order_count; i++) {
+        struct wm_window *o = &g_windows[window_order[i]];
+
+        if (o != w) {
+            draw_window(o);
+        }
+    }
+    drag_save_capture(w);
+    draw_window(w);
+    clip_reset();
+    cursor_show();
+}
+
+static void drag_save_restore(void)
+{
+    int width = (int)g_scr.info.width;
+    int height = (int)g_scr.info.height;
+
+    if (!g_drag_save) {
+        return;
+    }
+    mark_dirty(g_drag_save_x, g_drag_save_y, g_drag_save_w, g_drag_save_h);
+    for (int row = 0; row < g_drag_save_h; row++) {
+        int sy = g_drag_save_y + row;
+        const unsigned int *s = g_drag_save +
+            (unsigned long)row * (unsigned long)g_drag_save_w;
+
+        if (sy < 0 || sy >= height) {
+            continue;
+        }
+        for (int col = 0; col < g_drag_save_w; col++) {
+            int sx = g_drag_save_x + col;
+
+            if (sx < 0 || sx >= width) {
+                continue;
+            }
+            g_scr.pixels[(unsigned long)sy * (unsigned long)g_scr.pitch_px +
+                         sx] = s[col];
+        }
+    }
+}
+
 static void mouse_motion(void)
 {
     struct wm_window *w;
@@ -1722,18 +1983,28 @@ static void mouse_motion(void)
             w->y = g_cursor_y - g_grab_dy;
             clamp_window(w);
             if (old_x != w->x || old_y != w->y) {
-                int fw = window_frame_w(w);
-                int fh = window_frame_h(w);
-                int ox = old_x - WM_BORDER;
-                int oy = old_y - WM_TITLE_H;
-                int nx = w->x - WM_BORDER;
-                int ny = w->y - WM_TITLE_H;
-                int x0 = ox < nx ? ox : nx;
-                int y0 = oy < ny ? oy : ny;
-                int x1 = (ox + fw) > (nx + fw) ? ox + fw : nx + fw;
-                int y1 = (oy + fh) > (ny + fh) ? oy + fh : ny + fh;
+                if (g_drag_save) {
+                    /* Restore what was under the window, capture the new
+                     * background, then redraw just the window. No wallpaper
+                     * blit, so the window never blinks out. The cursor is
+                     * hidden for the whole move by move_cursor(). */
+                    drag_save_restore();
+                    drag_save_capture(w);
+                    draw_window(w);
+                } else {
+                    int fw = window_frame_w(w);
+                    int fh = window_frame_h(w);
+                    int ox = old_x - WM_BORDER;
+                    int oy = old_y - WM_TITLE_H;
+                    int nx = w->x - WM_BORDER;
+                    int ny = w->y - WM_TITLE_H;
+                    int x0 = ox < nx ? ox : nx;
+                    int y0 = oy < ny ? oy : ny;
+                    int x1 = (ox + fw) > (nx + fw) ? ox + fw : nx + fw;
+                    int y1 = (oy + fh) > (ny + fh) ? oy + fh : ny + fh;
 
-                repair(x0, y0, x1 - x0, y1 - y0);
+                    repair_region(x0, y0, x1 - x0, y1 - y0);
+                }
             }
         }
         return;
@@ -1785,7 +2056,7 @@ static void mouse_motion(void)
                 int x1 = (ofx + ofw) > (nfx + nfw) ? ofx + ofw : nfx + nfw;
                 int y1 = (ofy + ofh) > (nfy + nfh) ? ofy + ofh : nfy + nfh;
 
-                repair(x0, y0, x1 - x0, y1 - y0);
+                repair_region(x0, y0, x1 - x0, y1 - y0);
             }
         }
         return;
@@ -1914,12 +2185,14 @@ static void handle_key_input(long key_fd)
 
 static void move_cursor(int dx, int dy)
 {
+    /* Keep the cursor hidden across the whole move so the window redraw and
+     * the sprite never interleave (which made it blink). */
     cursor_hide();
     g_cursor_x += dx;
     g_cursor_y += dy;
     clamp_cursor();
-    cursor_show();
     mouse_motion();
+    cursor_show();
 }
 
 static void handle_mouse_input(long mouse_fd)
@@ -1978,12 +2251,24 @@ int main(long argc, char **argv)
     g_scr.standard = g_scr.info.red_pos == 16 && g_scr.info.red_size == 8 &&
                      g_scr.info.green_pos == 8 && g_scr.info.green_size == 8 &&
                      g_scr.info.blue_pos == 0 && g_scr.info.blue_size == 8;
-    g_scr.pixels = sys_mmap(0, g_scr.info.size, PROT_READ | PROT_WRITE,
-                            MAP_SHARED, (int)fb_fd, 0);
-    if (g_scr.pixels == MAP_FAILED) {
+    g_front = sys_mmap(0, g_scr.info.size, PROT_READ | PROT_WRITE,
+                       MAP_SHARED, (int)fb_fd, 0);
+    if (g_front == MAP_FAILED) {
         print("wm: framebuffer mmap failed\n");
         return 1;
     }
+    /* Render into an off-screen buffer and present dirty rects in one pass, so
+     * a partial redraw is never visible tearing on the scanned-out screen. */
+    g_scr.pixels = sys_mmap(0, g_scr.info.size, PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (g_scr.pixels == MAP_FAILED) {
+        print("wm: back buffer mmap failed\n");
+        return 1;
+    }
+    g_dirty_x0 = (int)g_scr.info.width;
+    g_dirty_y0 = (int)g_scr.info.height;
+    g_dirty_x1 = 0;
+    g_dirty_y1 = 0;
 
     key_fd = sys_open("/dev/input/event0", O_RDONLY);
     mouse_fd = sys_open("/dev/input/mouse0", O_RDONLY);
@@ -2002,6 +2287,7 @@ int main(long argc, char **argv)
     load_wallpaper();
     load_icons();
     repaint();
+    present();
     print("wm: desktop running\n");
 
     while (g_running) {
@@ -2062,6 +2348,9 @@ int main(long argc, char **argv)
                    (int)g_scr.info.height - WM_PANEL_H,
                    90, WM_PANEL_H);
         }
+
+        /* Blit everything drawn this iteration in one pass. */
+        present();
     }
 
     cursor_hide();
