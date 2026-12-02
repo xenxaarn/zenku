@@ -122,6 +122,12 @@ struct wm_window {
     int h;
     int z;
     int app;   /* launcher app index, or -1 for client-created windows */
+    bool minimized;
+    bool maximized;
+    int rx;    /* geometry to restore when un-maximizing */
+    int ry;
+    int rw;
+    int rh;
     char title[ZENKU_WIN_TITLE];
     unsigned char reqbuf[WM_REQ_MAX];
     int reqlen;
@@ -179,6 +185,8 @@ static int g_clip_x1;
 static int g_clip_y1;
 
 static bool g_menu_open;
+static char g_menu_query[16];
+static int g_menu_qlen;
 static char g_notify[48];
 static unsigned long g_notify_until;
 static int g_notify_active;
@@ -205,6 +213,7 @@ static int spawn_client(const char *path, const char *arg, const char *title,
 static void apply_theme(int theme);
 static void drag_save_begin(struct wm_window *w);
 static void drag_save_free(void);
+static void clamp_window(struct wm_window *w);
 
 static void print(const char *s)
 {
@@ -750,6 +759,16 @@ static int window_frame_h(const struct wm_window *w)
     return w->h + WM_TITLE_H + WM_BORDER;
 }
 
+/* Title-bar control x for index: 0 = minimize, 1 = maximize, 2 = close. */
+static int window_control_x(const struct wm_window *w, int index)
+{
+    int fx = window_frame_x(w);
+    int fw = window_frame_w(w);
+    int close_x = fx + fw - WM_CLOSE_SIZE - 7;
+
+    return close_x - (2 - index) * (WM_CLOSE_SIZE + 4);
+}
+
 static void draw_client(struct wm_window *w)
 {
     int dx = w->x;
@@ -827,10 +846,24 @@ static void draw_window(struct wm_window *w)
     text_n(fx + 12, fy + 7, w->title,
            (w->w - 46) / 8 > 0 ? (w->w - 46) / 8 : 0, title_color);
 
-    /* close control */
-    fill(fx + fw - WM_CLOSE_SIZE - 7, fy + 8, WM_CLOSE_SIZE,
-         WM_CLOSE_SIZE, t->title_active);
-    text(fx + fw - WM_CLOSE_SIZE - 4, fy + 7, "x", t->danger);
+    /* window controls: minimize, maximize, close */
+    {
+        int cy = fy + 8;
+        int cs = WM_CLOSE_SIZE;
+        int min_x = window_control_x(w, 0);
+        int max_x = window_control_x(w, 1);
+        int close_x = window_control_x(w, 2);
+
+        fill(min_x, cy, cs, cs, t->title_active);
+        fill(min_x + 3, cy + cs - 5, cs - 6, 2, t->dim);
+
+        fill(max_x, cy, cs, cs, t->title_active);
+        fill(max_x + 3, cy + 3, cs - 6, cs - 6, t->dim);
+        fill(max_x + 4, cy + 4, cs - 8, cs - 8, t->title_active);
+
+        fill(close_x, cy, cs, cs, t->title_active);
+        text(close_x + 3, cy - 1, "x", t->danger);
+    }
 
     draw_client(w);
 
@@ -852,7 +885,8 @@ static void sort_windows(void)
 {
     window_order_count = 0;
     for (int i = 0; i < WM_MAX_WINDOWS; i++) {
-        if (!g_windows[i].used || !g_windows[i].created) {
+        if (!g_windows[i].used || !g_windows[i].created ||
+            g_windows[i].minimized) {
             continue;
         }
         int pos = window_order_count++;
@@ -935,17 +969,18 @@ static void panel_clock(char *out)
     }
 }
 
-/* Slot of the most recently focused window for app `index`, or -1. */
+/* Slot of the topmost window for app `index` (including minimized), or -1. */
 static int app_slot(int index)
 {
     int best = -1;
+    int best_z = -1;
 
-    sort_windows();
-    for (int i = 0; i < window_order_count; i++) {
-        int slot = window_order[i];
+    for (int i = 0; i < WM_MAX_WINDOWS; i++) {
+        struct wm_window *w = &g_windows[i];
 
-        if (g_windows[slot].app == index) {
-            best = slot;
+        if (w->used && w->created && w->app == index && w->z > best_z) {
+            best = i;
+            best_z = w->z;
         }
     }
     return best;
@@ -1003,33 +1038,104 @@ static void draw_panel(void)
     fill(sw - 20, py + 18, 8, 8, t->accent);
 }
 
+#define MENU_HEADER 26
+
+/* Case-insensitive substring match for the launcher filter. */
+static int title_has(const char *title, const char *q)
+{
+    if (!q[0]) {
+        return 1;
+    }
+    for (int i = 0; title[i]; i++) {
+        int j = 0;
+
+        while (q[j] && title[i + j]) {
+            char a = title[i + j];
+            char b = q[j];
+
+            if (a >= 'A' && a <= 'Z') {
+                a = (char)(a - 'A' + 'a');
+            }
+            if (b >= 'A' && b <= 'Z') {
+                b = (char)(b - 'A' + 'a');
+            }
+            if (a != b) {
+                break;
+            }
+            j++;
+        }
+        if (!q[j]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int menu_build(int *out)
+{
+    int n = 0;
+
+    for (int i = 0; i < APP_COUNT; i++) {
+        if (title_has(g_apps[i].title, g_menu_query)) {
+            out[n++] = i;
+        }
+    }
+    return n;
+}
+
+static void menu_geometry(int count, int *mx, int *my, int *mw, int *mh)
+{
+    int sh = (int)g_scr.info.height;
+    int cells = count + 1;   /* apps plus the theme toggle */
+    int rows = (cells + MENU_COLS - 1) / MENU_COLS;
+
+    *mx = 10;
+    *mw = MENU_COLS * MENU_CELL + MENU_PAD * 2;
+    *mh = MENU_HEADER + rows * MENU_CELL + MENU_PAD * 2;
+    *my = sh - WM_PANEL_H - *mh - 6;
+}
+
 static void draw_menu(void)
 {
     const struct theme *t = theme();
-    int sh = (int)g_scr.info.height;
-    int mx = 10;
-    int mw = MENU_COLS * MENU_CELL + MENU_PAD * 2;
-    int mh = MENU_ROWS * MENU_CELL + MENU_PAD * 2;
-    int my = sh - WM_PANEL_H - mh - 6;
+    int items[APP_COUNT];
+    int count;
+    int mx;
+    int my;
+    int mw;
+    int mh;
 
     if (!g_menu_open) {
         return;
     }
+    count = menu_build(items);
+    menu_geometry(count, &mx, &my, &mw, &mh);
+
     fill(mx + 3, my + 4, mw, mh, t->shadow);
     fill(mx, my, mw, mh, t->panel_alt);
     fill(mx, my, mw, 2, t->accent);
     fill(mx, my + mh - 1, mw, 1, t->edge);
     fill(mx + mw - 1, my, 1, mh, t->edge);
 
-    for (int i = 0; i < MENU_ITEMS; i++) {
+    /* search header */
+    fill(mx + 1, my + 2, mw - 2, MENU_HEADER - 2, t->panel);
+    fill(mx + 1, my + MENU_HEADER, mw - 2, 1, t->edge);
+    if (g_menu_qlen) {
+        text(mx + MENU_PAD, my + 5, g_menu_query, t->text);
+        fill(mx + MENU_PAD + g_menu_qlen * 8 + 1, my + 5, 1, 14, t->accent);
+    } else {
+        text(mx + MENU_PAD, my + 5, "Search", t->dim);
+    }
+
+    for (int i = 0; i <= count; i++) {
         int col = i % MENU_COLS;
         int row = i / MENU_COLS;
         int cx = mx + MENU_PAD + col * MENU_CELL;
-        int cy = my + MENU_PAD + row * MENU_CELL;
+        int cy = my + MENU_HEADER + MENU_PAD + row * MENU_CELL;
 
-        if (i < APP_COUNT) {
-            if (g_icons_ready && i < g_icon_count) {
-                draw_icon(i, cx + (MENU_CELL - 24) / 2,
+        if (i < count) {
+            if (g_icons_ready && items[i] < g_icon_count) {
+                draw_icon(items[i], cx + (MENU_CELL - 24) / 2,
                           cy + (MENU_CELL - 24) / 2);
             } else {
                 fill(cx + 16, cy + 16, 14, 14, t->accent_soft);
@@ -1337,6 +1443,85 @@ static void focus_new_window(struct wm_window *w)
     cursor_show();
 }
 
+static void minimize_window(int slot)
+{
+    struct wm_window *w = &g_windows[slot];
+    struct wm_window *next = 0;
+
+    if (!w->used || !w->created) {
+        return;
+    }
+    w->minimized = true;
+    w->focused = false;
+    for (int i = 0; i < WM_MAX_WINDOWS; i++) {
+        struct wm_window *o = &g_windows[i];
+
+        if (o != w && o->used && o->created && !o->minimized &&
+            (!next || o->z > next->z)) {
+            next = o;
+        }
+    }
+    if (next) {
+        focus_slot(slot_of(next), true);
+    } else {
+        repaint();
+    }
+}
+
+static void toggle_maximize(struct wm_window *w)
+{
+    struct zenku_win_event ev;
+
+    if (!w->maximized) {
+        int sw = (int)g_scr.info.width;
+        int sh = (int)g_scr.info.height;
+
+        w->rx = w->x;
+        w->ry = w->y;
+        w->rw = w->w;
+        w->rh = w->h;
+        w->x = WM_BORDER;
+        w->y = WM_TITLE_H;
+        w->w = sw - WM_BORDER * 2;
+        w->h = sh - WM_PANEL_H - WM_TITLE_H - WM_BORDER;
+        if (w->w > w->buf_w) {
+            w->w = w->buf_w;
+        }
+        if (w->h > w->buf_h) {
+            w->h = w->buf_h;
+        }
+        w->maximized = true;
+    } else {
+        w->x = w->rx;
+        w->y = w->ry;
+        w->w = w->rw;
+        w->h = w->rh;
+        w->maximized = false;
+    }
+    clamp_window(w);
+    ev.type = ZENKU_WIN_EV_CONFIGURE;
+    ev.id = w->id;
+    ev.x = w->x;
+    ev.y = w->y;
+    ev.code = (unsigned int)w->w;
+    ev.value = w->h;
+    sys_write(w->evt_fd, &ev, sizeof(ev));
+    repaint();
+}
+
+/* Alt+Tab: raise the bottom-most window to cycle through the stack. */
+static void cycle_focus(void)
+{
+    int first;
+
+    sort_windows();
+    if (window_order_count < 2) {
+        return;
+    }
+    first = window_order[0];
+    focus_slot(first, true);
+}
+
 static void clamp_window(struct wm_window *w)
 {
     int sh = (int)g_scr.info.height;
@@ -1605,6 +1790,35 @@ static int spawn_client(const char *path, const char *arg, const char *title,
     return slot;
 }
 
+/* Theme choice persists on the writable data volume when one is present. */
+#define THEME_FILE "/data/.zenku-theme"
+
+static void load_theme(void)
+{
+    char c;
+    int fd = (int)sys_open(THEME_FILE, O_RDONLY);
+
+    if (fd < 0) {
+        return;
+    }
+    if (sys_read(fd, &c, 1) == 1) {
+        g_theme = (c == '1') ? 1 : 0;
+    }
+    sys_close(fd);
+}
+
+static void save_theme(void)
+{
+    char c = g_theme ? '1' : '0';
+    int fd = (int)sys_open(THEME_FILE, O_WRONLY | O_CREAT | O_TRUNC);
+
+    if (fd < 0) {
+        return;
+    }
+    sys_write(fd, &c, 1);
+    sys_close(fd);
+}
+
 static void apply_theme(int theme)
 {
     theme &= 1;
@@ -1617,38 +1831,43 @@ static void apply_theme(int theme)
             send_event(&g_windows[i], ZENKU_WIN_EV_THEME, 0, 0, 0, g_theme);
         }
     }
+    save_theme();
     notify(g_theme ? "Light theme" : "Dark theme");
 }
 
 static void menu_click(int mx, int my)
 {
-    int sh = (int)g_scr.info.height;
-    int mw = MENU_COLS * MENU_CELL + MENU_PAD * 2;
-    int mh = MENU_ROWS * MENU_CELL + MENU_PAD * 2;
-    int mx0 = 10;
-    int my0 = sh - WM_PANEL_H - mh - 6;
+    int items[APP_COUNT];
+    int count = menu_build(items);
+    int mx0;
+    int my0;
+    int mw;
+    int mh;
     int col;
     int row;
     int item;
 
+    menu_geometry(count, &mx0, &my0, &mw, &mh);
     if (mx < mx0 || mx >= mx0 + mw || my < my0 || my >= my0 + mh) {
         g_menu_open = false;
         repaint();
         return;
     }
+    if (my < my0 + MENU_HEADER) {
+        return;   /* header row holds no item */
+    }
     col = (mx - mx0 - MENU_PAD) / MENU_CELL;
-    row = (my - my0 - MENU_PAD) / MENU_CELL;
+    row = (my - my0 - MENU_HEADER - MENU_PAD) / MENU_CELL;
     item = row * MENU_COLS + col;
-    if (col < 0 || col >= MENU_COLS || row < 0 || row >= MENU_ROWS ||
-        item < 0 || item >= MENU_ITEMS) {
-        g_menu_open = false;
-        repaint();
+    if (col < 0 || col >= MENU_COLS || row < 0 || item < 0 || item > count) {
         return;
     }
     g_menu_open = false;
-    if (item < APP_COUNT) {
-        spawn_client(g_apps[item].path, 0, g_apps[item].title,
-                     g_apps[item].w, g_apps[item].h, item);
+    if (item < count) {
+        int a = items[item];
+
+        spawn_client(g_apps[a].path, 0, g_apps[a].title,
+                     g_apps[a].w, g_apps[a].h, a);
     } else {
         apply_theme(g_theme ^ 1);
     }
@@ -1666,6 +1885,10 @@ static void panel_click(int mx, int my)
     /* launcher button */
     if (mx >= 10 && mx < 10 + DOCK_SLOT) {
         g_menu_open = !g_menu_open;
+        if (g_menu_open) {
+            g_menu_qlen = 0;
+            g_menu_query[0] = '\0';
+        }
         repaint();
         return;
     }
@@ -1678,7 +1901,9 @@ static void panel_click(int mx, int my)
                 int slot = app_slot(i);
 
                 if (slot >= 0) {
+                    g_windows[slot].minimized = false;
                     focus_slot(slot, true);
+                    repaint();
                 } else {
                     spawn_client(g_apps[i].path, 0, g_apps[i].title,
                                  g_apps[i].w, g_apps[i].h, i);
@@ -1694,18 +1919,28 @@ static void panel_click(int mx, int my)
 static void window_button(struct wm_window *w, int slot, int mx, int my,
                           int button, int down)
 {
-    int fx = window_frame_x(w);
     int fy = window_frame_y(w);
-    int fw = window_frame_w(w);
 
     if (button == ZENKU_BTN_LEFT && down) {
-        int close_x = fx + fw - WM_CLOSE_SIZE - 7;
+        int cy = fy + 8;
+        int min_x = window_control_x(w, 0);
+        int max_x = window_control_x(w, 1);
+        int close_x = window_control_x(w, 2);
 
-        if (mx >= close_x && mx < close_x + WM_CLOSE_SIZE &&
-            my >= fy + 8 && my < fy + 8 + WM_CLOSE_SIZE) {
-            send_event(w, ZENKU_WIN_EV_CLOSE, 0, 0, 0, 0);
-            close_window(slot);
-            return;
+        if (my >= cy && my < cy + WM_CLOSE_SIZE) {
+            if (mx >= close_x && mx < close_x + WM_CLOSE_SIZE) {
+                send_event(w, ZENKU_WIN_EV_CLOSE, 0, 0, 0, 0);
+                close_window(slot);
+                return;
+            }
+            if (mx >= max_x && mx < max_x + WM_CLOSE_SIZE) {
+                toggle_maximize(w);
+                return;
+            }
+            if (mx >= min_x && mx < min_x + WM_CLOSE_SIZE) {
+                minimize_window(slot);
+                return;
+            }
         }
         if (my < w->y) {
             focus_slot(slot, true);
@@ -2156,6 +2391,36 @@ static void key_event(unsigned int scancode)
     if (g_ctrl && ch >= 'a' && ch <= 'z') {
         ch = (char)(ch - 'a' + 1);
     }
+    if (g_alt && ch == '\t') {
+        cycle_focus();
+        return;
+    }
+    if (g_menu_open) {
+        if (ch == 27) {
+            g_menu_open = false;
+        } else if (ch == '\b') {
+            if (g_menu_qlen > 0) {
+                g_menu_query[--g_menu_qlen] = '\0';
+            }
+        } else if (ch == '\n') {
+            int items[APP_COUNT];
+            int count = menu_build(items);
+
+            g_menu_open = false;
+            if (count > 0) {
+                int a = items[0];
+
+                spawn_client(g_apps[a].path, 0, g_apps[a].title,
+                             g_apps[a].w, g_apps[a].h, a);
+            }
+        } else if (ch >= 32 && ch <= 126 &&
+                   g_menu_qlen < (int)sizeof(g_menu_query) - 1) {
+            g_menu_query[g_menu_qlen++] = ch;
+            g_menu_query[g_menu_qlen] = '\0';
+        }
+        repaint();
+        return;
+    }
 
     for (int i = 0; i < WM_MAX_WINDOWS; i++) {
         if (g_windows[i].used && g_windows[i].focused) {
@@ -2286,6 +2551,7 @@ int main(long argc, char **argv)
     g_cursor_y = (int)g_scr.info.height / 2;
     load_wallpaper();
     load_icons();
+    load_theme();
     repaint();
     present();
     print("wm: desktop running\n");

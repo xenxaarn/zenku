@@ -1046,3 +1046,29 @@ keyboard and survives preemption stress.
 | `xorriso` ISO packaging | `scripts/mkiso.sh` |
 | `make run` QEMU graphical | root `Makefile` |
 
+## 10. Roadmap
+
+Shipped after the Phase 10 milestone: the kernel desktop was removed and the
+userland `wm` compositor is now the only desktop; the machine boots straight
+to it; the themeable window chrome uses neutral dark/light palettes with no
+blue accent; a core app suite (Terminal, Files, Text Editor, Calculator,
+Settings, About) is launched from an icon dock and icon-grid menu packed from
+the Fluent icon theme; the console font was regenerated; and the compositor
+double-buffers dirty rects so dragging is tear-free.
+
+Next, in rough priority order:
+
+- **Persistence** — remember window geometry and open apps across reboots
+  (the theme already persists to `/data/.zenku-theme`).
+- **Window management** — edge snapping, a task switcher overlay, and
+  per-window maximize/minimize state shown in the dock.
+- **Files** — rename, copy/move, and multi-select.
+- **Editor** — an open/save dialog instead of a fixed default path.
+- **More apps** — clock/calendar and an image viewer.
+- **Compositor** — per-window damage tracking instead of redrawing every
+  window for a damaged region.
+- **Verification** — extend `test-wm` to cover window controls, `Alt+Tab`,
+  the launcher filter, and theme persistence.
+- **Licensing** — replace the GPLv3 Fluent icons with MIT/CC0 artwork if a
+  permissive-only tree is desired.
+

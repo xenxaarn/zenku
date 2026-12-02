@@ -224,8 +224,8 @@ static void paint(struct gui_window *win)
         strcpy(count + n, " items");
         gui_fill(win, 0, win->height - 22, win->width, 22, p.panel);
         gui_text(win, PAD, win->height - 18, count, p.dim);
-        gui_text(win, win->width - PAD - 96, win->height - 18,
-                 "Click to open", p.dim);
+        gui_text(win, win->width - PAD - 200, win->height - 18,
+                 "Enter open   Ctrl+D delete   Ctrl+N new", p.dim);
     }
 }
 
@@ -241,6 +241,31 @@ static void ensure_visible(struct gui_window *win)
     } else if (g_sel >= g_top + rows) {
         g_top = g_sel - rows + 1;
     }
+}
+
+static void delete_selected(void)
+{
+    char path[ZENKU_NAME_MAX];
+
+    if (g_sel < 0 || g_sel >= g_count) {
+        return;
+    }
+    join_path(path, sizeof(path), g_path, g_entries[g_sel].name);
+    if (g_entries[g_sel].type == 2) {
+        sys_rmdir(path);
+    } else {
+        sys_unlink(path);
+    }
+    load_dir(g_path);
+}
+
+static void new_folder(void)
+{
+    char path[ZENKU_NAME_MAX];
+
+    join_path(path, sizeof(path), g_path, "newfolder");
+    sys_mkdir(path, 0755);
+    load_dir(g_path);
 }
 
 int main(long argc, char **argv)
@@ -293,7 +318,13 @@ int main(long argc, char **argv)
             if (ev.value == 0) {
                 break;
             }
-            if (ev.code == 27) {
+            if (ev.code == 0x04) {          /* Ctrl+D: delete */
+                delete_selected();
+                dirty = 1;
+            } else if (ev.code == 0x0E) {   /* Ctrl+N: new folder */
+                new_folder();
+                dirty = 1;
+            } else if (ev.code == 27) {
                 running = 0;
             } else if (ev.code == '\n') {
                 open_with_window(&win, g_sel);

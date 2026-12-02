@@ -223,19 +223,25 @@ closed from inside with `Esc`).
 
 `wm` draws the wallpaper and a dock with a menu button, the pinned app icons,
 and a CMOS clock. The menu opens a grid of app icons — **Terminal** (`term`, a
-pseudo-terminal shell), **Files** (directory browser that opens text files in
-the editor), **Text Editor** (`edit`, Ctrl+S saves through the VFS),
-**Calculator**, **Settings** (theme picker plus system summary), and **About
-Zenku** — plus a theme toggle. The dock pins all six apps: clicking an icon
-launches it, or focuses it if it is already open, and an open app shows a
-highlighted slot. Icons are packed from the Fluent icon theme at build time
-(see `third_party/fluent-icons/`). Drag a title bar to move a window, drag the
-bottom-right grip to resize it, and use the close button in the title bar;
-dragging repaints only the moved window's old and new area. The menu's theme
-toggle — or Settings — switches between the neutral dark and light palettes;
-every connected client repaints from the same palette. The compositor keeps a
-60 Hz dirty-rect blit path, and the kernel stops drawing its own cursor and
-console once `wm` owns the framebuffer.
+pseudo-terminal shell), **Files** (directory browser: Enter opens a file in the
+editor, Ctrl+D deletes, Ctrl+N makes a folder), **Text Editor** (`edit`, Ctrl+S
+saves through the VFS), **Calculator**, **Settings** (theme picker plus system
+summary), and **About Zenku** — plus a theme toggle, with a type-to-search
+field. The dock pins all six apps: clicking an icon launches it, or focuses
+(or un-minimizes) it if it is already open, and an open app shows a highlighted
+slot. Icons are packed from the Fluent icon theme at build time (see
+`third_party/fluent-icons/`).
+
+Drag a title bar to move a window, drag the bottom-right grip to resize it,
+double the title-bar controls to minimize or maximize, and use the close
+button to close; `Alt+Tab` cycles windows. Dragging and resizing repaint only
+the moved window's old and new area from a save-under buffer. The compositor
+renders into an off-screen buffer and presents dirty rects in one pass, so
+updates never tear. The menu's theme toggle — or Settings — switches between
+the neutral dark and light palettes (persisted to `/data/.zenku-theme` when a
+data volume is present); every connected client repaints from the same
+palette. The kernel stops drawing its own cursor and console once `wm` owns
+the framebuffer.
 
 ## Repository layout
 
