@@ -6,6 +6,7 @@
 #include <kio.h>
 #include <mm/pmm.h>
 #include <mouse.h>
+#include <net.h>
 #include <pit.h>
 #include <process.h>
 #include <ps2.h>
@@ -787,7 +788,7 @@ static void command_run(void)
     if (strcmp(g_line, "help") == 0) {
         console_puts("commands: help, fetch, colors, ls, cat, stat, devtest, "
                      "init, sh, wm, stop, ps, mem, ticks, uptime, version, "
-                     "clear\n");
+                     "ping, clear\n");
     } else if (strcmp(g_line, "fetch") == 0) {
         command_fetch();
     } else if (strncmp(g_line, "ls", 2) == 0 &&
@@ -851,6 +852,32 @@ static void command_run(void)
             console_puts("desktop stopped\n");
         } else {
             console_puts("stop: nothing is running\n");
+        }
+    } else if (strncmp(g_line, "ping", 4) == 0 &&
+               (g_line[4] == '\0' || g_line[4] == ' ')) {
+        const char *arg = skip_spaces(g_line + 4);
+
+        if (!net_ready()) {
+            console_puts("ping: network is not up\n");
+        } else {
+            uint32_t ip = *arg ? net_ip_from_str(arg) : net_gateway_ip();
+            uint32_t rtt = 0;
+            int rc = net_ping(ip, 2000, &rtt);
+
+            if (rc == 0) {
+                char s[16];
+
+                net_ip_to_str(ip, s);
+                console_puts("reply from ");
+                console_puts(s);
+                console_puts(": time=");
+                put_uint(rtt);
+                console_puts(" ms\n");
+            } else {
+                console_puts("ping: no reply (");
+                put_uint((uint64_t)(-rc));
+                console_puts(")\n");
+            }
         }
     } else if (strcmp(g_line, "ps") == 0) {
         console_puts("  pid ppid state  name\n");

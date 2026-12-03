@@ -21,9 +21,10 @@ KERNEL_CSRCS := kernel/main.c kernel/fb.c kernel/panic.c \
                 kernel/fs/ramdisk.c kernel/fs/vfs.c kernel/fs/devfs.c kernel/fs/pipe.c fs/ext2.c \
                 kernel/fs/shm.c kernel/fs/pty.c fs/ext2_write.c fs/partition.c \
                 kernel/exec/loader.c kernel/sched/process.c kernel/syscall/syscall.c kernel/idle.c \
+                kernel/net/net.c \
                 drivers/pic.c drivers/pit.c drivers/ps2.c drivers/mouse.c drivers/serial.c \
                 drivers/time/rtc.c drivers/acpi.c drivers/pci.c drivers/ahci.c \
-                drivers/pata.c \
+                drivers/pata.c drivers/e1000.c \
                 lib/string.c lib/kio.c
 KERNEL_ASMS  := kernel/arch/x86_64/entry.asm \
                 kernel/arch/x86_64/gdt_flush.asm \
@@ -76,6 +77,7 @@ USER_RM_ELF     := $(BUILD)/user/rm.elf
 USER_TOUCH_ELF  := $(BUILD)/user/touch.elf
 USER_SYNC_ELF   := $(BUILD)/user/sync.elf
 USER_IPCTEST_ELF := $(BUILD)/user/ipctest.elf
+USER_PING_ELF    := $(BUILD)/user/ping.elf
 USER_WM_ELF     := $(BUILD)/user/wm.elf
 USER_TERM_ELF   := $(BUILD)/user/term.elf
 USER_ABOUT_ELF  := $(BUILD)/user/about.elf
@@ -109,7 +111,7 @@ KERNEL_OBJS := $(patsubst %.c,$(BUILD)/kernel/obj/%.o,$(KERNEL_CSRCS)) \
 KERNEL_TEST_OBJS := $(patsubst %.c,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_CSRCS)) \
                     $(patsubst %.asm,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_ASMS))
 
-.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi
+.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi
 
 all: iso
 
@@ -353,6 +355,11 @@ $(USER_IPCTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreut
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/ipctest.o $(USER_LIBC_OBJS)
 
+$(USER_PING_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/ping.o user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/ping.o $(USER_LIBC_OBJS)
+
 $(USER_WM_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/wm/wm.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
@@ -402,6 +409,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_HEAD_ELF) $(USER_CLEAR_ELF) $(USER_PWD_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
            $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
+           $(USER_PING_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
            $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
            $(USER_SETTINGS_ELF) \
@@ -425,6 +433,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_TOUCH_ELF) $(USER_BIN_DIR)/touch
 	cp $(USER_SYNC_ELF) $(USER_BIN_DIR)/sync
 	cp $(USER_IPCTEST_ELF) $(USER_BIN_DIR)/ipctest
+	cp $(USER_PING_ELF) $(USER_BIN_DIR)/ping
 	cp $(USER_WM_ELF) $(USER_BIN_DIR)/wm
 	cp $(USER_TERM_ELF) $(USER_BIN_DIR)/term
 	cp $(USER_ABOUT_ELF) $(USER_BIN_DIR)/about
@@ -484,6 +493,9 @@ test-wm: $(ISO)
 
 test-uefi: $(ISO)
 	QEMU=$(QEMU) scripts/run-uefi-test.sh $(ISO)
+
+test-net: $(ISO)
+	QEMU=$(QEMU) scripts/run-net-test.sh $(ISO)
 
 # Storage persistence and failure paths. Each target boots the live ISO with
 # a prepared data disk attached.

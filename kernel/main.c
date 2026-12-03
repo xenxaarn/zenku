@@ -14,6 +14,7 @@
 #include <kpanic.h>
 #include <mm/heap.h>
 #include <mm/pmm.h>
+#include <net.h>
 #include <vfs.h>
 #include <mm/vmm.h>
 #include <mouse.h>
@@ -295,6 +296,9 @@ void kmain(struct boot_info *bi)
     pit_wait_ticks(10);
     early_puts("K: timer\n");
     kprintf("kernel: timer running (%llu ticks)\n", pit_ticks());
+
+    net_init();
+    early_puts("K: net\n");
 
     /* Hold the boot splash briefly, then bring up the kernel boot console.
      * The desktop itself is the userland compositor: type "wm" to run it. */

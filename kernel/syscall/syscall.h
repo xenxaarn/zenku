@@ -48,6 +48,7 @@
 #define SYS_shm_create 179
 #define SYS_openpty  180
 #define SYS_shm_open 181
+#define SYS_net_ping 190
 
 void syscall_dispatch(struct regs *r);
 void syscall_init(void);

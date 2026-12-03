@@ -27,5 +27,8 @@ extern int errno;
 #define ERANGE   34
 #define ENAMETOOLONG 36
 #define ENOSYS   38
+#define ENETUNREACH 101
+#define ETIMEDOUT 110
+#define EHOSTUNREACH 113
 
 #endif /* ZENKU_LIBC_ERRNO_H */

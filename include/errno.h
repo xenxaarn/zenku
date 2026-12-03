@@ -28,5 +28,8 @@
 #define ENAMETOOLONG 36
 #define ENOSYS   38
 #define ENOTEMPTY 39
+#define ENETUNREACH 101
+#define ETIMEDOUT 110
+#define EHOSTUNREACH 113
 
 #endif /* ZENKU_ERRNO_H */

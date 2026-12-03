@@ -79,6 +79,7 @@ typedef long intptr_t;
 #define SYS_shm_create 179
 #define SYS_openpty  180
 #define SYS_shm_open 181
+#define SYS_net_ping 190
 
 #define ZP_FREE   0
 #define ZP_READY  1
@@ -220,6 +221,14 @@ static inline long sys_readdir(const char *path, unsigned int index,
 static inline long sys_getprocs(struct zenku_procinfo *out, int max)
 {
     return syscall3(SYS_getprocs, (long)out, max, 0);
+}
+
+/* Send one ICMP echo to ip (network byte order); 0 targets the gateway.
+ * On success stores the round-trip time in *rtt_ms and returns 0. */
+static inline long sys_net_ping(unsigned int ip, unsigned int timeout_ms,
+                                unsigned int *rtt_ms)
+{
+    return syscall3(SYS_net_ping, (long)ip, (long)timeout_ms, (long)rtt_ms);
 }
 
 static inline long sys_sleep_ms(unsigned long ms)

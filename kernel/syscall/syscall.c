@@ -7,6 +7,7 @@
 #include <kio.h>
 #include <mm/usercopy.h>
 #include <mm/vmm.h>
+#include <net.h>
 #include <pit.h>
 #include <process.h>
 #include <rtc.h>
@@ -622,6 +623,17 @@ void syscall_dispatch(struct regs *r)
     case SYS_openpty:
         ret = sys_openpty(r->rdi);
         break;
+    case SYS_net_ping: {
+        uint32_t rtt = 0;
+        int64_t prc = net_ping((uint32_t)r->rdi, (uint32_t)r->rsi, &rtt);
+
+        if (prc == 0 && r->rdx != 0 &&
+            copy_to_user(r->rdx, &rtt, sizeof(rtt)) != 0) {
+            prc = -EFAULT;
+        }
+        ret = prc;
+        break;
+    }
     case SYS_yield:
         process_yield(r);
         return;
