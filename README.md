@@ -113,6 +113,16 @@ make debug    # boot with a QEMU GDB stub (-s -S)
 `make run` uses 2 GiB of RAM and mirrors kernel diagnostics to the terminal
 over COM1.
 
+### Running on UTM SE (iOS)
+
+UTM SE has no hardware virtualization, so it boots through the UEFI/GOP path and
+runs slowly — allow a few minutes. By default UTM SE disables the PS/2 controller
+and routes input over USB, which the kernel does not support yet, so enable
+**VM settings → QEMU → Tweaks → Force PS/2 controller** to use the PS/2 keyboard
+and mouse. The kernel mirrors its early boot stages to the framebuffer, so a
+stalled boot shows the last `K:` marker on screen even though COM1 is not
+visible.
+
 ### Tests
 
 ```sh

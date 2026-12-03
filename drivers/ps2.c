@@ -291,7 +291,9 @@ static void keyboard_byte(uint8_t scancode)
  */
 void ps2_drain(void)
 {
-    for (;;) {
+    /* Bounded and small: a controller that holds the output bit must not spin
+     * forever, and this runs from the timer tick (see PS2_DRAIN_LIMIT). */
+    for (unsigned i = 0; i < PS2_DRAIN_LIMIT; i++) {
         uint8_t status = inb(PS2_STATUS);
 
         if (!(status & PS2_STATUS_OUTPUT)) {
@@ -328,7 +330,10 @@ void ps2_init(void)
     ps2_command(0xAD); /* disable keyboard */
     ps2_command(0xA7); /* disable mouse */
 
-    while (inb(PS2_STATUS) & PS2_STATUS_OUTPUT) {
+    /* Drain any pending output byte. Bounded: an emulated controller (or one
+     * that holds the output bit) must not spin the boot forever. */
+    for (unsigned i = 0;
+         i < PS2_DRAIN_LIMIT && (inb(PS2_STATUS) & PS2_STATUS_OUTPUT); i++) {
         (void)inb(PS2_DATA);
     }
 

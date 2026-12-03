@@ -91,7 +91,9 @@ static void ps2_command(uint8_t command)
 
 static void ps2_flush(void)
 {
-    while (inb(PS2_STATUS) & PS2_STATUS_OUTPUT) {
+    /* Bounded, so a controller that holds the output bit cannot hang boot. */
+    for (unsigned i = 0;
+         i < PS2_DRAIN_LIMIT && (inb(PS2_STATUS) & PS2_STATUS_OUTPUT); i++) {
         (void)inb(PS2_DATA);
     }
 }

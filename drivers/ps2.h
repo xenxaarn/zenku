@@ -3,6 +3,14 @@
 
 #include <types.h>
 
+/*
+ * The 8042 output buffer holds a single byte, so a small cap clears a stranded
+ * byte or a short burst. This must stay small: the timer tick drains the
+ * controller on every tick, and some emulated 8042s (e.g. UTM SE) hold the
+ * output bit set, which would otherwise burn the whole tick draining forever.
+ */
+#define PS2_DRAIN_LIMIT 32
+
 /* Special key codes returned alongside ASCII. */
 #define KEY_UP     0x100
 #define KEY_DOWN   0x101
