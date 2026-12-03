@@ -634,6 +634,79 @@ void syscall_dispatch(struct regs *r)
         ret = prc;
         break;
     }
+    case SYS_socket:
+        ret = vfs_socket((int)r->rdi, (int)r->rsi, (int)r->rdx);
+        break;
+    case SYS_bind: {
+        struct zenku_sockaddr_in sa;
+
+        if (copy_from_user(&sa, r->rsi, sizeof(sa)) != 0) {
+            ret = -EFAULT;
+            break;
+        }
+        ret = vfs_socket_bind((int)r->rdi, sa.sin_addr, sa.sin_port);
+        break;
+    }
+    case SYS_connect: {
+        struct zenku_sockaddr_in sa;
+
+        if (copy_from_user(&sa, r->rsi, sizeof(sa)) != 0) {
+            ret = -EFAULT;
+            break;
+        }
+        ret = vfs_socket_connect((int)r->rdi, sa.sin_addr, sa.sin_port);
+        break;
+    }
+    case SYS_listen:
+        ret = vfs_socket_listen((int)r->rdi, (int)r->rsi);
+        break;
+    case SYS_accept: {
+        uint32_t ip = 0;
+        uint16_t port = 0;
+        int nfd = vfs_socket_accept((int)r->rdi, &ip, &port);
+
+        if (nfd >= 0 && r->rsi) {
+            struct zenku_sockaddr_in sa;
+
+            memset(&sa, 0, sizeof(sa));
+            sa.sin_family = 2; /* AF_INET */
+            sa.sin_port = port;
+            sa.sin_addr = ip;
+            (void)copy_to_user(r->rsi, &sa, sizeof(sa));
+        }
+        ret = nfd;
+        break;
+    }
+    case SYS_sendto: {
+        uint8_t kbuf[4096];
+        size_t n = (size_t)r->rdx;
+
+        if (n > sizeof(kbuf)) {
+            n = sizeof(kbuf);
+        }
+        if (copy_from_user(kbuf, r->rsi, n) != 0) {
+            ret = -EFAULT;
+            break;
+        }
+        ret = fd_write((int)r->rdi, kbuf, n);
+        break;
+    }
+    case SYS_recvfrom: {
+        uint8_t kbuf[4096];
+        size_t n = (size_t)r->rdx;
+        int64_t rc;
+
+        if (n > sizeof(kbuf)) {
+            n = sizeof(kbuf);
+        }
+        rc = fd_read((int)r->rdi, kbuf, n);
+        if (rc > 0 && copy_to_user(r->rsi, kbuf, (size_t)rc) != 0) {
+            ret = -EFAULT;
+            break;
+        }
+        ret = rc;
+        break;
+    }
     case SYS_yield:
         process_yield(r);
         return;

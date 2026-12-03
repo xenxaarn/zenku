@@ -79,7 +79,18 @@ typedef long intptr_t;
 #define SYS_shm_create 179
 #define SYS_openpty  180
 #define SYS_shm_open 181
+#define SYS_socket   41
+#define SYS_connect  42
+#define SYS_accept   43
+#define SYS_sendto   44
+#define SYS_recvfrom 45
+#define SYS_bind     49
+#define SYS_listen   50
 #define SYS_net_ping 190
+
+#define AF_INET     2
+#define SOCK_STREAM 1
+#define SOCK_DGRAM  2
 
 #define ZP_FREE   0
 #define ZP_READY  1
@@ -229,6 +240,41 @@ static inline long sys_net_ping(unsigned int ip, unsigned int timeout_ms,
                                 unsigned int *rtt_ms)
 {
     return syscall3(SYS_net_ping, (long)ip, (long)timeout_ms, (long)rtt_ms);
+}
+
+static inline long sys_socket(int domain, int type, int protocol)
+{
+    return syscall3(SYS_socket, domain, type, protocol);
+}
+
+static inline long sys_bind(int fd, struct zenku_sockaddr_in *addr)
+{
+    return syscall3(SYS_bind, fd, (long)addr, sizeof(*addr));
+}
+
+static inline long sys_connect(int fd, struct zenku_sockaddr_in *addr)
+{
+    return syscall3(SYS_connect, fd, (long)addr, sizeof(*addr));
+}
+
+static inline long sys_listen(int fd, int backlog)
+{
+    return syscall3(SYS_listen, fd, backlog, 0);
+}
+
+static inline long sys_accept(int fd, struct zenku_sockaddr_in *addr)
+{
+    return syscall3(SYS_accept, fd, (long)addr, 0);
+}
+
+static inline long sys_send(int fd, const void *buf, size_t len)
+{
+    return syscall6(SYS_sendto, fd, (long)buf, (long)len, 0, 0, 0);
+}
+
+static inline long sys_recv(int fd, void *buf, size_t len)
+{
+    return syscall6(SYS_recvfrom, fd, (long)buf, (long)len, 0, 0, 0);
 }
 
 static inline long sys_sleep_ms(unsigned long ms)

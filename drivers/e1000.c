@@ -337,6 +337,8 @@ int e1000_receive(void *buf, uint16_t cap)
     memcpy(buf, p2v(rx[g_rx_cur].addr), len);
     rx[g_rx_cur].status = 0;
     g_rx_cur = (g_rx_cur + 1) % RX_COUNT;
-    ew(R_RDT, g_rx_cur);
+    /* RDT is the last descriptor available to the hardware, not the next free
+     * one: setting it to g_rx_cur would leave RDH == RDT and stall receive. */
+    ew(R_RDT, (g_rx_cur + RX_COUNT - 1) % RX_COUNT);
     return (int)len;
 }

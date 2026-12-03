@@ -48,6 +48,13 @@
 #define SYS_shm_create 179
 #define SYS_openpty  180
 #define SYS_shm_open 181
+#define SYS_socket   41
+#define SYS_connect  42
+#define SYS_accept   43
+#define SYS_sendto   44
+#define SYS_recvfrom 45
+#define SYS_bind     49
+#define SYS_listen   50
 #define SYS_net_ping 190
 
 void syscall_dispatch(struct regs *r);

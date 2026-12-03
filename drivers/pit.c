@@ -1,5 +1,6 @@
 #include <arch/x86_64/irq.h>
 #include <io.h>
+#include <net.h>
 #include <pit.h>
 #include <ps2.h>
 #include <types.h>
@@ -24,6 +25,8 @@ static void pit_tick(struct regs *r)
     if (ps2_ready()) {
         ps2_drain();
     }
+    /* Drive the network stack so sockets make progress without a kernel thread. */
+    net_poll();
 }
 
 void pit_init(uint32_t hz)

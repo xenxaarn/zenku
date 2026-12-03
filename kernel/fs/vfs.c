@@ -7,6 +7,7 @@
 #include <pty.h>
 #include <ramdisk.h>
 #include <shm.h>
+#include <socket.h>
 #include <string.h>
 #include <types.h>
 #include <vfs.h>
@@ -33,6 +34,7 @@ enum fd_kind {
     FD_PIPE,
     FD_SHM,
     FD_PTY,
+    FD_SOCKET,
 };
 
 struct fd_slot {
@@ -47,6 +49,7 @@ struct fd_slot {
     bool pty_master;
     bool writable;
     struct ext2_fs *fs;
+    struct socket *sock;
     uint64_t offset;
 };
 
@@ -387,6 +390,7 @@ static struct fd_slot *fd_alloc(uint32_t flags, const struct vfs_stat *st,
         slot->pty_master = false;
         slot->writable = writable;
         slot->fs = fs;
+        slot->sock = NULL;
         slot->kind = dev ? FD_DEV : FD_EXT2;
         return slot;
     }
@@ -508,7 +512,9 @@ int64_t fd_read(int fd, void *buf, size_t len)
         return -EFAULT;
     }
 
-    if (slot->kind == FD_PIPE) {
+    if (slot->kind == FD_SOCKET) {
+        n = sock_recv(slot->sock, buf, len);
+    } else if (slot->kind == FD_PIPE) {
         if (slot->pipe_write_end) {
             return -EBADF;
         }
@@ -550,7 +556,9 @@ int64_t fd_write(int fd, const void *buf, size_t len)
         return -EFAULT;
     }
 
-    if (slot->kind == FD_PIPE) {
+    if (slot->kind == FD_SOCKET) {
+        n = sock_send(slot->sock, buf, len);
+    } else if (slot->kind == FD_PIPE) {
         if (!slot->pipe_write_end) {
             return -EBADF;
         }
@@ -620,6 +628,9 @@ short vfs_poll(int fd, short events)
 
     if (!slot) {
         return ZENKU_POLLNVAL;
+    }
+    if (slot->kind == FD_SOCKET) {
+        return sock_poll(slot->sock, events);
     }
     if (slot->kind == FD_PIPE) {
         return pipe_poll(slot->pipe, slot->pipe_write_end, events);
@@ -693,7 +704,9 @@ int fd_close(int fd)
     if (!slot) {
         return -EBADF;
     }
-    if (slot->kind == FD_PIPE) {
+    if (slot->kind == FD_SOCKET) {
+        sock_close(slot->sock);
+    } else if (slot->kind == FD_PIPE) {
         pipe_drop_end(slot->pipe, slot->pipe_write_end);
     } else if (slot->kind == FD_SHM) {
         shm_unref(slot->shm);
@@ -702,6 +715,90 @@ int fd_close(int fd)
     }
     memset(slot, 0, sizeof(*slot));
     return 0;
+}
+
+int vfs_socket(int domain, int type, int protocol)
+{
+    struct socket *s;
+    struct fd_slot *slot;
+
+    (void)protocol;
+    if (domain != AF_INET || type != SOCK_STREAM) {
+        return -EINVAL;
+    }
+    s = sock_alloc(type);
+    if (!s) {
+        return -EMFILE;
+    }
+    for (int i = 0; i < VFS_MAX_FDS; i++) {
+        slot = &g_fds[i];
+        if (slot->kind == FD_FREE) {
+            memset(slot, 0, sizeof(*slot));
+            slot->kind = FD_SOCKET;
+            slot->sock = s;
+            slot->flags = O_RDWR;
+            return i;
+        }
+    }
+    sock_free(s);
+    return -EMFILE;
+}
+
+int vfs_socket_bind(int fd, uint32_t ip, uint16_t port)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    if (!slot || slot->kind != FD_SOCKET) {
+        return -EBADF;
+    }
+    return sock_bind(slot->sock, ip, port);
+}
+
+int vfs_socket_listen(int fd, int backlog)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    if (!slot || slot->kind != FD_SOCKET) {
+        return -EBADF;
+    }
+    return sock_listen(slot->sock, backlog);
+}
+
+int vfs_socket_accept(int fd, uint32_t *ip, uint16_t *port)
+{
+    struct fd_slot *slot = fd_get(fd);
+    struct socket *s;
+    struct fd_slot *nslot;
+
+    if (!slot || slot->kind != FD_SOCKET) {
+        return -EBADF;
+    }
+    s = sock_accept(slot->sock, ip, port);
+    if (!s) {
+        return -EAGAIN;
+    }
+    for (int i = 0; i < VFS_MAX_FDS; i++) {
+        nslot = &g_fds[i];
+        if (nslot->kind == FD_FREE) {
+            memset(nslot, 0, sizeof(*nslot));
+            nslot->kind = FD_SOCKET;
+            nslot->sock = s;
+            nslot->flags = O_RDWR;
+            return i;
+        }
+    }
+    sock_free(s);
+    return -EMFILE;
+}
+
+int vfs_socket_connect(int fd, uint32_t ip, uint16_t port)
+{
+    struct fd_slot *slot = fd_get(fd);
+
+    if (!slot || slot->kind != FD_SOCKET) {
+        return -EBADF;
+    }
+    return sock_connect(slot->sock, ip, port);
 }
 
 int vfs_dup2(int oldfd, int newfd)

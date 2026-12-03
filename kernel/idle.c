@@ -3,6 +3,7 @@
 #include <idle.h>
 #include <kio.h>
 #include <mouse.h>
+#include <net.h>
 #include <ps2.h>
 #include <serial.h>
 #include <types.h>
@@ -16,6 +17,9 @@ void idle_poll(void)
     int key;
 
     __asm__ volatile("sti; hlt" : : : "memory");
+
+    /* Service the NIC so a process blocked on poll()/recv() makes progress. */
+    net_poll();
 
     /*
      * A userland compositor owns the framebuffer. Keep servicing the serial

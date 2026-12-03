@@ -78,6 +78,13 @@ bool fd_is_shm(int fd);
 size_t fd_shm_size(int fd);
 uint64_t fd_shm_page(int fd, uint64_t index);
 
+/* Sockets (AF_INET/SOCK_STREAM). Ports and addresses are in network order. */
+int vfs_socket(int domain, int type, int protocol);
+int vfs_socket_bind(int fd, uint32_t ip, uint16_t port);
+int vfs_socket_listen(int fd, int backlog);
+int vfs_socket_accept(int fd, uint32_t *ip, uint16_t *port);
+int vfs_socket_connect(int fd, uint32_t ip, uint16_t port);
+
 /* Pseudo-terminal pair; fds[0] is the master, fds[1] the slave. */
 int vfs_pty_pair(int fds[2]);
 bool fd_is_pty(int fd);

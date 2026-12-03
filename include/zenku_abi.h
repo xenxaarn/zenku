@@ -24,6 +24,14 @@ struct zenku_fb_info {
     unsigned char blue_size;
 };
 
+/* Network address (AF_INET). Ports and addresses are in network byte order. */
+struct zenku_sockaddr_in {
+    unsigned short sin_family;
+    unsigned short sin_port;
+    unsigned int sin_addr;
+    unsigned char sin_zero[8];
+};
+
 /* Input event types. */
 #define ZENKU_EV_SYN 0
 #define ZENKU_EV_KEY 1

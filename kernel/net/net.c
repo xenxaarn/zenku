@@ -4,7 +4,9 @@
 #include <errno.h>
 #include <kio.h>
 #include <pit.h>
+#include <socket.h>
 #include <string.h>
+#include <tcp.h>
 #include <types.h>
 
 #define ETH_HDR_LEN 14
@@ -40,19 +42,6 @@ struct arp_hdr {
     uint32_t tpa;
 } __attribute__((packed));
 
-struct ip_hdr {
-    uint8_t ver_ihl;
-    uint8_t tos;
-    uint16_t total_len;
-    uint16_t id;
-    uint16_t flags_frag;
-    uint8_t ttl;
-    uint8_t proto;
-    uint16_t checksum;
-    uint32_t src;
-    uint32_t dst;
-} __attribute__((packed));
-
 struct icmp_hdr {
     uint8_t type;
     uint8_t code;
@@ -66,6 +55,7 @@ static const uint8_t g_bcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static uint8_t g_mac[6];
 static uint32_t g_ip;
 static uint32_t g_gateway;
+static uint32_t g_mask;
 static uint32_t g_loopback;
 static bool g_ready;
 
@@ -96,7 +86,7 @@ static inline uint16_t ntohs(uint16_t v)
     return bswap16(v);
 }
 
-static uint16_t inet_checksum(const void *data, size_t len)
+uint16_t net_checksum(const void *data, size_t len)
 {
     const uint8_t *p = data;
     uint32_t sum = 0;
@@ -220,7 +210,7 @@ static int eth_send(const uint8_t *dst, uint16_t type, const void *payload,
  * IP output. Packets addressed to the loopback address are delivered straight
  * back into the receive path, so ping/ICMP works without a NIC or gateway.
  */
-static int ip_send(const uint8_t *dst_mac, const uint8_t *frame, uint16_t len)
+int net_ip_output(const uint8_t *dst_mac, const uint8_t *frame, uint16_t len)
 {
     uint32_t dst;
 
@@ -311,7 +301,7 @@ static void handle_icmp(const uint8_t *ethsrc, const struct ip_hdr *ip,
         frame[sizeof(struct ip_hdr)] = ICMP_ECHO_REPLY;
         frame[sizeof(struct ip_hdr) + 2] = 0;
         frame[sizeof(struct ip_hdr) + 3] = 0;
-        c = inet_checksum(frame + sizeof(struct ip_hdr), len);
+        c = net_checksum(frame + sizeof(struct ip_hdr), len);
         frame[sizeof(struct ip_hdr) + 2] = (uint8_t)(c >> 8);
         frame[sizeof(struct ip_hdr) + 3] = (uint8_t)c;
 
@@ -329,10 +319,10 @@ static void handle_icmp(const uint8_t *ethsrc, const struct ip_hdr *ip,
         iph[11] = 0;
         memcpy(iph + 12, &g_ip, 4);
         memcpy(iph + 16, &ip->src, 4);
-        c = inet_checksum(iph, sizeof(struct ip_hdr));
+        c = net_checksum(iph, sizeof(struct ip_hdr));
         iph[10] = (uint8_t)(c >> 8);
         iph[11] = (uint8_t)c;
-        ip_send(ethsrc, frame, iplen);
+        net_ip_output(ethsrc, frame, iplen);
     } else if (ic->type == ICMP_ECHO_REPLY) {
         if (ntohs(ic->id) == g_ping_id && ntohs(ic->seq) == g_ping_seq) {
             g_reply_seen = true;
@@ -365,6 +355,8 @@ static void handle_ip(const uint8_t *ethsrc, const uint8_t *p, uint16_t len)
     }
     if (ip->proto == IP_PROTO_ICMP) {
         handle_icmp(ethsrc, ip, p + ihl, (uint16_t)(total - ihl));
+    } else if (ip->proto == NET_IP_PROTO_TCP) {
+        tcp_input(ip, p + ihl, (uint16_t)(total - ihl));
     }
 }
 
@@ -386,17 +378,23 @@ static void net_rx(const uint8_t *frame, uint16_t len)
 
 void net_poll(void)
 {
+    static bool in_poll;
     int n;
 
-    if (!g_ready) {
+    if (in_poll) {
         return;
     }
-    while ((n = e1000_receive(g_rx, sizeof(g_rx))) > 0) {
-        net_rx(g_rx, (uint16_t)n);
+    in_poll = true;
+    if (g_ready) {
+        while ((n = e1000_receive(g_rx, sizeof(g_rx))) > 0) {
+            net_rx(g_rx, (uint16_t)n);
+        }
     }
+    tcp_tick();
+    in_poll = false;
 }
 
-static bool arp_resolve(uint32_t ip, uint8_t *mac, uint32_t timeout_ms)
+bool net_arp_resolve(uint32_t ip, uint8_t mac[6], uint32_t timeout_ms)
 {
     uint64_t deadline = pit_ticks() +
                         ((uint64_t)timeout_ms * pit_frequency()) / 1000;
@@ -442,7 +440,7 @@ int net_ping(uint32_t ip, uint32_t timeout_ms, uint32_t *rtt_ms)
     }
     if (ip == g_loopback) {
         memcpy(mac, g_mac, 6);
-    } else if (!arp_resolve(ip, mac, timeout_ms)) {
+    } else if (!net_arp_resolve(net_next_hop(ip), mac, timeout_ms)) {
         return -EHOSTUNREACH;
     }
 
@@ -457,7 +455,7 @@ int net_ping(uint32_t ip, uint32_t timeout_ms, uint32_t *rtt_ms)
     for (int i = 8; i < icmp_len; i++) {
         icmp[i] = (uint8_t)i;
     }
-    c = inet_checksum(icmp, icmp_len);
+    c = net_checksum(icmp, icmp_len);
     icmp[2] = (uint8_t)(c >> 8);
     icmp[3] = (uint8_t)c;
 
@@ -479,12 +477,12 @@ int net_ping(uint32_t ip, uint32_t timeout_ms, uint32_t *rtt_ms)
         memcpy(iph + 12, &src_ip, 4);
     }
     memcpy(iph + 16, &ip, 4);
-    c = inet_checksum(iph, sizeof(struct ip_hdr));
+    c = net_checksum(iph, sizeof(struct ip_hdr));
     iph[10] = (uint8_t)(c >> 8);
     iph[11] = (uint8_t)c;
 
     g_reply_seen = false;
-    ip_send(mac, frame, iplen);
+    net_ip_output(mac, frame, iplen);
 
     start = pit_ticks();
     deadline = start + ((uint64_t)timeout_ms * pit_frequency()) / 1000;
@@ -510,6 +508,7 @@ void net_init(void)
     uint8_t gwmac[6];
 
     g_loopback = net_ip_from_str("127.0.0.1");
+    sock_init();
 
     if (e1000_init() != 0) {
         kprintf("net: no supported NIC found\n");
@@ -518,6 +517,7 @@ void net_init(void)
     e1000_get_mac(g_mac);
     g_ip = net_ip_from_str("10.0.2.15");
     g_gateway = net_ip_from_str("10.0.2.2");
+    g_mask = net_ip_from_str("255.255.255.0");
     g_ready = true;
     net_ip_to_str(g_ip, addr);
     kprintf("net: %s/24 gw 10.0.2.2 (static)\n", addr);
@@ -530,7 +530,7 @@ void net_init(void)
     }
 
     /* Resolving the gateway exercises the e1000 transmit and receive rings. */
-    if (arp_resolve(g_gateway, gwmac, 2500)) {
+    if (net_arp_resolve(g_gateway, gwmac, 2500)) {
         kprintf("net: arp gateway ok\n");
     } else {
         kprintf("net: arp gateway unresolved\n");
@@ -549,5 +549,21 @@ uint32_t net_local_ip(void)
 
 uint32_t net_gateway_ip(void)
 {
+    return g_gateway;
+}
+
+uint32_t net_loopback_ip(void)
+{
+    return g_loopback;
+}
+
+uint32_t net_next_hop(uint32_t ip)
+{
+    if (ip == g_loopback) {
+        return ip;
+    }
+    if ((ip & g_mask) == (g_ip & g_mask)) {
+        return ip;
+    }
     return g_gateway;
 }
