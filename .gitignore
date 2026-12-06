@@ -21,6 +21,8 @@ qemu.log
 core
 core.*
 vgcore.*
+# ...but the vendored NetSurf core is source, not a coredump
+!third_party/netsurf/core/
 
 # Python tooling
 __pycache__/

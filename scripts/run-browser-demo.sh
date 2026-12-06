@@ -37,6 +37,7 @@ cat <<EOF
 ============================================================
 EOF
 
-exec "$QEMU" -cdrom "$ISO" -m 2G -machine pc \
+exec "$QEMU" -cdrom "$ISO" -m 2G -machine pc -vga std -no-reboot \
     -device e1000,netdev=net0 -netdev user,id=net0 \
-    -drive file="$DISK",format=raw,if=ide
+    -drive file="$DISK",format=raw,if=ide -boot order=d \
+    -serial stdio
