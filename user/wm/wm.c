@@ -2006,6 +2006,9 @@ static void panel_click(int mx, int my)
         if (g_menu_open) {
             g_menu_qlen = 0;
             g_menu_query[0] = '\0';
+            /* Re-scan installed apps so an app installed since startup shows
+             * up without restarting the desktop. */
+            apps_init();
         }
         repaint();
         return;

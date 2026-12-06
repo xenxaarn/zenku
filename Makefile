@@ -123,7 +123,7 @@ KERNEL_OBJS := $(patsubst %.c,$(BUILD)/kernel/obj/%.o,$(KERNEL_CSRCS)) \
 KERNEL_TEST_OBJS := $(patsubst %.c,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_CSRCS)) \
                     $(patsubst %.asm,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_ASMS))
 
-.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-mem test-install test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi browser-pkg
+.PHONY: all iso run run-browser debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-mem test-install test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi browser-pkg
 
 all: iso
 
@@ -627,6 +627,9 @@ $(TEST_ISO): $(TEST_IMAGE) $(STAGE3_BIN) $(ROOTFS_TEST) scripts/mkiso.sh
 # ---------------------------------------------------------------------------
 run: $(ISO)
 	$(QEMU) -cdrom $(ISO) $(QEMU_COMMON) -serial stdio $(QEMU_FLAGS)
+
+run-browser: $(ISO) browser-pkg
+	QEMU=$(QEMU) scripts/run-browser-demo.sh $(ISO)
 
 debug: $(ISO)
 	$(QEMU) -cdrom $(ISO) $(QEMU_COMMON) -serial stdio -s -S $(QEMU_FLAGS)
