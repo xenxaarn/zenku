@@ -8,8 +8,8 @@
 #define HT_TAG_MAX 512
 #define HT_TITLE_MAX 256
 #define HT_ENT_MAX 12
-#define HT_LINKS_MAX 256
-#define HT_HREF_MAX 512
+#define HT_LINKS_MAX 128
+#define HT_HREF_MAX 320
 
 struct htmltext {
     int width;
@@ -43,7 +43,7 @@ struct htmltext {
     int in_a;
     int link_index;
 
-    char **links;
+    char links[HT_LINKS_MAX][HT_HREF_MAX];
     int link_count;
 };
 
@@ -281,17 +281,11 @@ static int add_link(struct htmltext *h, const char *href)
     if (h->link_count >= HT_LINKS_MAX) {
         return h->link_count;
     }
-    if (!h->links) {
-        h->links = (char **)calloc(HT_LINKS_MAX, sizeof(char *));
-        if (!h->links) {
-            return h->link_count;
-        }
+    if (len > HT_HREF_MAX - 1) {
+        len = HT_HREF_MAX - 1;
     }
-    h->links[h->link_count] = (char *)malloc(len + 1);
-    if (!h->links[h->link_count]) {
-        return h->link_count;
-    }
-    memcpy(h->links[h->link_count], href, len + 1);
+    memcpy(h->links[h->link_count], href, len);
+    h->links[h->link_count][len] = '\0';
     return ++h->link_count;
 }
 
@@ -480,6 +474,34 @@ struct htmltext *htmltext_new(int width, html_out_fn out, void *ctx)
     h->out = out;
     h->ctx = ctx;
     return h;
+}
+
+void htmltext_reset(struct htmltext *h, int width)
+{
+    if (!h) {
+        return;
+    }
+    if (width < 20) {
+        width = 20;
+    }
+    h->width = width;
+    h->line_len = 0;
+    h->word_len = 0;
+    h->style = HTML_STYLE_NORMAL;
+    h->wrote_any = 0;
+    h->blanks = 0;
+    h->tag_len = 0;
+    h->in_tag = 0;
+    h->in_script = 0;
+    h->in_style = 0;
+    h->in_title = 0;
+    h->in_pre = 0;
+    h->title_len = 0;
+    h->ent_len = 0;
+    h->in_ent = 0;
+    h->in_a = 0;
+    h->link_index = 0;
+    h->link_count = 0;
 }
 
 void htmltext_feed(struct htmltext *h, const char *data, int len)

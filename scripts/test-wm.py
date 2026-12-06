@@ -374,7 +374,7 @@ def main():
         vm.check("window closes", px(closed, 300, 180) == TERM_BG)
 
         vm.click(26, 746)
-        vm.click(41, 687)  # theme toggle: grid row 2, col 0
+        vm.click(87, 687)  # theme toggle: grid row 2, col 1 (after Browser)
         time.sleep(0.8)
         theme = vm.shot("08-light-theme")
         vm.check("theme switches to light", px(theme, 500, 760) == PANEL_LIGHT)

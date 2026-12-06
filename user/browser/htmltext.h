@@ -21,6 +21,9 @@ struct htmltext;
 
 struct htmltext *htmltext_new(int width, html_out_fn out, void *ctx);
 
+/* Reset for a new document, keeping the same output callback. */
+void htmltext_reset(struct htmltext *h, int width);
+
 /* Feed a chunk of the document. */
 void htmltext_feed(struct htmltext *h, const char *data, int len);
 

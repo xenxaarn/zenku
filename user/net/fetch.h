@@ -35,6 +35,10 @@ int fetch_error(struct fetch *f);
 /* A human-readable description of a fetch error. */
 const char *fetch_strerror(int err);
 
+/* Resolve a possibly-relative reference (for example a redirect Location or
+ * a link href) against a base URL. */
+void fetch_resolve(const char *base, const char *ref, char *out, size_t cap);
+
 /* Release the connection. */
 void fetch_close(struct fetch *f);
 

@@ -84,6 +84,7 @@ static const struct wm_app g_apps[] = {
     { "Calculator",  "/bin/calc",     340, 440 },
     { "Settings",    "/bin/settings", 560, 440 },
     { "About Zenku", "/bin/about",    520, 360 },
+    { "Browser",     "/bin/browser",  820, 600 },
 };
 
 #define APP_COUNT ((int)(sizeof(g_apps) / sizeof(g_apps[0])))

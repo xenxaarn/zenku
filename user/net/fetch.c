@@ -133,8 +133,7 @@ static int parse_url(const char *s, struct url *u)
 }
 
 /* Resolve a Location header (absolute or path-relative) against `base`. */
-static void resolve_url(const char *base, const char *loc, char *out,
-                        size_t cap)
+void fetch_resolve(const char *base, const char *loc, char *out, size_t cap)
 {
     struct url bu;
 
@@ -437,8 +436,7 @@ struct fetch *fetch_open(const char *url)
         if (f->status / 100 == 3 && f->location[0]) {
             char next[FETCH_URL_MAX];
 
-            resolve_url(current, f->location, next, sizeof(next));
-            fetch_close(f);
+            fetch_resolve(current, f->location, next, sizeof(next));            fetch_close(f);
             f = NULL;
             strncpy(current, next, sizeof(current) - 1);
             current[sizeof(current) - 1] = '\0';

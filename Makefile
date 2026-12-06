@@ -83,6 +83,7 @@ USER_PING_ELF    := $(BUILD)/user/ping.elf
 USER_WGET_ELF    := $(BUILD)/user/wget.elf
 USER_TCPTEST_ELF := $(BUILD)/user/tcptest.elf
 USER_BROWSE_ELF := $(BUILD)/user/browse.elf
+USER_BROWSER_ELF := $(BUILD)/user/browser.elf
 USER_WM_ELF     := $(BUILD)/user/wm.elf
 USER_TERM_ELF   := $(BUILD)/user/term.elf
 USER_ABOUT_ELF  := $(BUILD)/user/about.elf
@@ -106,7 +107,7 @@ WALLPAPER       := $(BUILD)/default.wall
 ICON_PNGS       := assets/icons/terminal.png assets/icons/files.png \
                    assets/icons/edit.png assets/icons/calc.png \
                    assets/icons/settings.png assets/icons/about.png \
-                   assets/icons/menu.png
+                   assets/icons/browser.png assets/icons/menu.png
 ICONS           := $(BUILD)/zenku.icons
 
 STAGE3_OBJS := $(patsubst %.c,$(BUILD)/stage3/obj/%.o,$(STAGE3_CSRCS)) \
@@ -395,6 +396,11 @@ $(USER_BROWSE_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreuti
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/browse.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
 
+$(USER_BROWSER_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
 $(USER_WM_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/wm/wm.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
@@ -445,7 +451,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
            $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
            $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_TCPTEST_ELF) \
-           $(USER_BROWSE_ELF) \
+           $(USER_BROWSE_ELF) $(USER_BROWSER_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
            $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
            $(USER_SETTINGS_ELF) \
@@ -473,6 +479,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_WGET_ELF) $(USER_BIN_DIR)/wget
 	cp $(USER_TCPTEST_ELF) $(USER_BIN_DIR)/tcptest
 	cp $(USER_BROWSE_ELF) $(USER_BIN_DIR)/browse
+	cp $(USER_BROWSER_ELF) $(USER_BIN_DIR)/browser
 	cp $(USER_WM_ELF) $(USER_BIN_DIR)/wm
 	cp $(USER_TERM_ELF) $(USER_BIN_DIR)/term
 	cp $(USER_ABOUT_ELF) $(USER_BIN_DIR)/about
