@@ -39,7 +39,8 @@ export ZENKU_EXTRA="-device e1000,netdev=net0 -netdev user,id=net0"
 
 if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
     --wait 45 --wait-line "user: /init returned to the kernel" \
-    --serial-send "$(printf 'stop\rnslookup example.com\rsh\r/bin/tcptest\rwget 10.0.2.2:%s\rexit' "$PORT")" \
+    --serial-send "$(printf 'stop\rnslookup example.com\rsh\r/bin/tcptest\rwget 10.0.2.2:%s\rwget https://example.com/\rexit' "$PORT")" \
+    --action sleep:30 \
     > "$LOG" 2>&1; then
     echo "run-net-test: probe failed"
     tail -60 "$LOG"
@@ -63,5 +64,7 @@ check "net: arp gateway ok"
 check "tcptest: child received 9 bytes"
 check "HTTP/1.0 200 OK"
 check "hello from host"
+check "wget: connecting to example.com:443 (TLS)"
+check "Example Domain"
 
-echo "PASS: e1000, DHCP, DNS, ICMP/ARP, loopback TCP, and host TCP"
+echo "PASS: e1000, DHCP, DNS, ICMP/ARP, loopback TCP, host TCP, and HTTPS"

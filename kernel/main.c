@@ -22,6 +22,7 @@
 #include <pit.h>
 #include <process.h>
 #include <ps2.h>
+#include <random.h>
 #include <serial.h>
 #include <syscall.h>
 #include <types.h>
@@ -296,6 +297,8 @@ void kmain(struct boot_info *bi)
     pit_wait_ticks(10);
     early_puts("K: timer\n");
     kprintf("kernel: timer running (%llu ticks)\n", pit_ticks());
+
+    random_init();
 
     net_init();
     early_puts("K: net\n");

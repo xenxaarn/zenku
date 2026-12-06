@@ -74,7 +74,13 @@ int main(long argc, char **argv)
         return 1;
     }
     printf("tcptest: parent accepted\n");
-    r = sys_recv(afd, buf, sizeof(buf));
+    r = -11;
+    for (int i = 0; i < 200000 && r == -11; i++) {
+        r = sys_recv(afd, buf, sizeof(buf));
+        if (r == -11) {
+            sys_yield();
+        }
+    }
     if (r > 0) {
         sys_send(afd, buf, (size_t)r);
         printf("tcptest: parent echoed %ld bytes\n", r);

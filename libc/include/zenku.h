@@ -88,6 +88,7 @@ typedef long intptr_t;
 #define SYS_listen   50
 #define SYS_net_ping 190
 #define SYS_resolve  191
+#define SYS_getrandom 192
 
 #define AF_INET     2
 #define SOCK_STREAM 1
@@ -247,6 +248,12 @@ static inline long sys_net_ping(unsigned int ip, unsigned int timeout_ms,
 static inline long sys_resolve(const char *name, unsigned int *ip_out)
 {
     return syscall3(SYS_resolve, (long)name, (long)ip_out, 0);
+}
+
+/* Fill a buffer with cryptographically strong random bytes. */
+static inline long sys_getrandom(void *buf, size_t len)
+{
+    return syscall3(SYS_getrandom, (long)buf, (long)len, 0);
 }
 
 static inline long sys_socket(int domain, int type, int protocol)

@@ -10,6 +10,7 @@
 #include <mm/vmm.h>
 #include <net.h>
 #include <pit.h>
+#include <random.h>
 #include <process.h>
 #include <rtc.h>
 #include <shm.h>
@@ -650,6 +651,21 @@ void syscall_dispatch(struct regs *r)
             rc = -EFAULT;
         }
         ret = rc;
+        break;
+    }
+    case SYS_getrandom: {
+        uint8_t buf[256];
+        size_t n = (size_t)r->rsi;
+
+        if (n > sizeof(buf)) {
+            n = sizeof(buf);
+        }
+        if (n == 0) {
+            ret = 0;
+            break;
+        }
+        random_bytes(buf, n);
+        ret = copy_to_user(r->rdi, buf, n) != 0 ? -EFAULT : (long)n;
         break;
     }
     case SYS_socket:

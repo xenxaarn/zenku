@@ -21,6 +21,7 @@ KERNEL_CSRCS := kernel/main.c kernel/fb.c kernel/panic.c \
                 kernel/fs/ramdisk.c kernel/fs/vfs.c kernel/fs/devfs.c kernel/fs/pipe.c fs/ext2.c \
                 kernel/fs/shm.c kernel/fs/pty.c fs/ext2_write.c fs/partition.c \
                 kernel/exec/loader.c kernel/sched/process.c kernel/syscall/syscall.c kernel/idle.c \
+                kernel/random.c \
                 kernel/net/net.c kernel/net/tcp.c kernel/net/socket.c \
                 kernel/net/dhcp.c kernel/net/dns.c \
                 drivers/pic.c drivers/pit.c drivers/ps2.c drivers/mouse.c drivers/serial.c \
@@ -263,6 +264,20 @@ $(BUILD)/user/obj/%.o: %.asm | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
 	$(NASM) -f elf64 -o $@ $<
 
+# ---------------------------------------------------------------------------
+# BearSSL: compiled into user space. The OS-seeding autodetection is turned
+# off (see BEARSSL_CFLAGS); user-space crypto gets entropy from SYS_getrandom.
+# ---------------------------------------------------------------------------
+BEARSSL_SRCS := $(shell find third_party/bearssl/src -name '*.c' | sort)
+BEARSSL_OBJS := $(patsubst %.c,$(BUILD)/user/obj/%.o,$(BEARSSL_SRCS))
+
+$(BUILD)/user/obj/third_party/bearssl/%.o: third_party/bearssl/%.c | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(BEARSSL_CFLAGS) -c -o $@ $<
+
+USER_NET_OBJS := $(BUILD)/user/obj/user/net/tls.o \
+                 $(BUILD)/user/obj/user/net/trust_anchors.o
+
 $(USER_INIT_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/init/init.o user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
@@ -363,10 +378,10 @@ $(USER_PING_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/ping.o $(USER_LIBC_OBJS)
 
-$(USER_WGET_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/wget.o user/user.ld $(USER_LIBC_OBJS)
+$(USER_WGET_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/wget.o $(USER_NET_OBJS) $(BEARSSL_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
-		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/wget.o $(USER_LIBC_OBJS)
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/wget.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
 
 $(USER_TCPTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/tcptest.o user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
@@ -456,6 +471,9 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_EDIT_ELF) $(USER_BIN_DIR)/edit
 	cp $(USER_CALC_ELF) $(USER_BIN_DIR)/calc
 	cp $(USER_SETTINGS_ELF) $(USER_BIN_DIR)/settings
+	@for f in $(USER_BIN_DIR)/*; do \
+		$(STRIP) --strip-debug "$$f" 2>/dev/null || true; \
+	done
 	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 16 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER) $(ICONS)
 
 $(ROOTFS_TEST): $(KERNEL_TEST_ELF) scripts/mkrootfs.sh | $(BUILD)/dirs

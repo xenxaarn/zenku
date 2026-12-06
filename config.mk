@@ -23,11 +23,13 @@ ifeq ($(strip $(CROSS)),)
   CC             := gcc
   LD             := ld
   OBJCOPY        := objcopy
+  STRIP          := strip
   TOOLCHAIN_KIND := host-fallback
 else
   CC             := $(CROSS)gcc
   LD             := $(CROSS)ld
   OBJCOPY        := $(CROSS)objcopy
+  STRIP          := $(CROSS)strip
   TOOLCHAIN_KIND := cross
 endif
 
@@ -60,7 +62,16 @@ USER_CFLAGS := \
   -std=gnu11 -O2 -g -Wall -Wextra \
   -ffreestanding -fno-pie -fno-stack-protector -fno-builtin \
   -mno-sse -mno-mmx -mno-80387 -mno-avx \
-  -Ilibc/include -Iinclude -Iuser/libgui
+  -Ilibc/include -Iinclude -Iuser/libgui -Iuser/net -Ithird_party/bearssl/inc
+
+# BearSSL is built from source into user space. Its OS-seeding hooks
+# (/dev/urandom, time(), RDRAND) are disabled: Zenku feeds the DRBG from the
+# kernel CSPRNG instead, so BearSSL stays fully freestanding.
+BEARSSL_CFLAGS := \
+  -Ithird_party/bearssl/inc -Ithird_party/bearssl/src \
+  -DBR_USE_URANDOM=0 -DBR_USE_UNIX_TIME=0 \
+  -DBR_USE_WIN32_RAND=0 -DBR_USE_WIN32_TIME=0 -DBR_RDRAND=0 \
+  -DBR_SSE2=0 -DBR_AES_X86NI=0 -DBR_POWER8=0
 
 # QEMU
 QEMU_MEMORY   ?= 2G

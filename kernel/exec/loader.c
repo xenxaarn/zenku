@@ -1,8 +1,5 @@
-#include <compiler.h>
 #include <elf.h>
 #include <errno.h>
-#include <kio.h>
-#include <mm/heap.h>
 #include <mm/pmm.h>
 #include <mm/vmm.h>
 #include <string.h>
@@ -15,7 +12,6 @@
 #define USER_MIN_ADDR  0x10000ull
 #define USER_SPACE_END 0x0000800000000000ull
 
-#define MAX_ELF_SIZE (256 * 1024)
 #define MAX_PHNUM    16
 
 static inline void *phys_to_virt(uint64_t phys)
@@ -23,8 +19,27 @@ static inline void *phys_to_virt(uint64_t phys)
     return (void *)(uintptr_t)(PHYS_MAP_BASE + phys);
 }
 
-static int load_segment(const struct elf64_phdr *ph, const uint8_t *file,
-                        uint64_t file_size)
+/* Read exactly `len` bytes, tolerating short reads. */
+static int read_full(int fd, void *buf, size_t len)
+{
+    uint8_t *p = (uint8_t *)buf;
+
+    while (len > 0) {
+        int64_t n = fd_read(fd, p, len);
+
+        if (n < 0) {
+            return (int)n;
+        }
+        if (n == 0) {
+            return -EIO;
+        }
+        p += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+static int load_segment(int fd, const struct elf64_phdr *ph, uint64_t file_size)
 {
     uint64_t vstart;
     uint64_t vend;
@@ -59,6 +74,7 @@ static int load_segment(const struct elf64_phdr *ph, const uint8_t *file,
         uint64_t segment_end = ph->vaddr + ph->filesz;
         uint8_t *target;
         uint64_t frame;
+        int rc;
 
         if (copy_end > segment_end) {
             copy_end = segment_end;
@@ -75,7 +91,15 @@ static int load_segment(const struct elf64_phdr *ph, const uint8_t *file,
             uint64_t src = ph->offset + (copy_start - ph->vaddr);
             uint64_t dst = copy_start - page;
 
-            memcpy(target + dst, file + src, copy_end - copy_start);
+            if (fd_lseek(fd, (int64_t)src, SEEK_SET) < 0) {
+                pmm_free_frame(frame);
+                return -EIO;
+            }
+            rc = read_full(fd, target + dst, copy_end - copy_start);
+            if (rc < 0) {
+                pmm_free_frame(frame);
+                return rc;
+            }
         }
 
         if (vmm_map(page, frame, map_flags) != 0) {
@@ -91,8 +115,8 @@ int elf_load(const char *path, uint64_t *entry_out)
 {
     struct elf64_ehdr eh;
     struct elf64_phdr phdrs[MAX_PHNUM];
-    uint8_t *file;
-    int64_t size;
+    struct vfs_stat st;
+    uint64_t file_size;
     int fd;
     int rc;
 
@@ -104,40 +128,41 @@ int elf_load(const char *path, uint64_t *entry_out)
     if (fd < 0) {
         return fd;
     }
-    file = kmalloc(MAX_ELF_SIZE);
-    if (!file) {
+    if (fd_fstat(fd, &st) != 0) {
         fd_close(fd);
-        return -ENOMEM;
+        return -EIO;
     }
+    file_size = st.size;
 
-    size = fd_read(fd, file, MAX_ELF_SIZE);
-    fd_close(fd);
-    if (size < 0) {
-        kfree(file);
-        return (int)size;
-    }
-
-    if ((uint64_t)size < sizeof(eh)) {
-        kfree(file);
+    rc = read_full(fd, &eh, sizeof(eh));
+    if (rc < 0) {
+        fd_close(fd);
         return -ENOEXEC;
     }
 
-    memcpy(&eh, file, sizeof(eh));
     if (memcmp(eh.ident, "\x7f" "ELF", 4) != 0 ||
         eh.ident[4] != ELFCLASS64 || eh.ident[5] != ELFDATA2LSB ||
         eh.type != ET_EXEC || eh.machine != EM_X86_64 ||
         eh.ehsize != sizeof(eh) || eh.phentsize != sizeof(struct elf64_phdr) ||
         eh.phnum == 0 || eh.phnum > MAX_PHNUM ||
-        eh.phoff > (uint64_t)size ||
-        eh.phnum * sizeof(struct elf64_phdr) > (uint64_t)size - eh.phoff) {
-        kfree(file);
+        eh.phoff > file_size ||
+        eh.phnum * sizeof(struct elf64_phdr) > file_size - eh.phoff) {
+        fd_close(fd);
         return -ENOEXEC;
     }
 
-    memcpy(phdrs, file + eh.phoff, eh.phnum * sizeof(struct elf64_phdr));
+    if (fd_lseek(fd, (int64_t)eh.phoff, SEEK_SET) < 0) {
+        fd_close(fd);
+        return -ENOEXEC;
+    }
+    rc = read_full(fd, phdrs, eh.phnum * sizeof(struct elf64_phdr));
+    if (rc < 0) {
+        fd_close(fd);
+        return -ENOEXEC;
+    }
 
     if (eh.entry < USER_MIN_ADDR || eh.entry >= USER_SPACE_END) {
-        kfree(file);
+        fd_close(fd);
         return -ENOEXEC;
     }
 
@@ -145,14 +170,14 @@ int elf_load(const char *path, uint64_t *entry_out)
         if (phdrs[i].type != PT_LOAD || phdrs[i].memsz == 0) {
             continue;
         }
-        rc = load_segment(&phdrs[i], file, (uint64_t)size);
+        rc = load_segment(fd, &phdrs[i], file_size);
         if (rc < 0) {
-            kfree(file);
+            fd_close(fd);
             return rc;
         }
     }
 
-    kfree(file);
+    fd_close(fd);
     *entry_out = eh.entry;
     return 0;
 }

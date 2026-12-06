@@ -1058,6 +1058,11 @@ double-buffers dirty rects so dragging is tear-free.
 
 Next, in rough priority order:
 
+- **Browser** — the network stack is in place: the `e1000` NIC driver,
+  ARP/IPv4/ICMP, a TCP stack with BSD sockets, DHCP, DNS, and HTTPS via the
+  vendored BearSSL. `wget` fetches `http://` and `https://` URLs. The
+  remaining work is a text browser and then the NetSurf port, shipped as a
+  runtime `install-browser` package into `/data` so the ISO stays small.
 - **Persistence** — remember window geometry and open apps across reboots
   (the theme already persists to `/data/.zenku-theme`).
 - **Window management** — edge snapping, a task switcher overlay, and

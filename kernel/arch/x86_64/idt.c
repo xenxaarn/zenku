@@ -145,6 +145,25 @@ static void exception_panic(struct regs *r)
     kpanic("unhandled exception %llu (%s)", r->vector, name);
 }
 
+/* POSIX signal number for a user-mode CPU exception. */
+static int exception_signal(uint64_t vector)
+{
+    switch (vector) {
+    case 0:  /* divide error */
+    case 16: /* x87 floating point */
+    case 19: /* SIMD floating point */
+        return 8;  /* SIGFPE */
+    case 3:  /* breakpoint */
+        return 5;  /* SIGTRAP */
+    case 6:  /* invalid opcode */
+        return 4;  /* SIGILL */
+    case 4:  /* overflow */
+        return 8;
+    default:
+        return 11; /* SIGSEGV */
+    }
+}
+
 void isr_dispatch(struct regs *r)
 {
     if (r->vector == SYSCALL_VECTOR) {
@@ -168,6 +187,17 @@ void isr_dispatch(struct regs *r)
                 process_exit(r, 128 + 11);
                 return;
             }
+        } else if ((r->cs & 3) == 3) {
+            /* Any other exception raised while running user code is also a
+             * process fault: deliver the matching signal instead of panicking
+             * the whole machine. */
+            int sig = exception_signal(r->vector);
+
+            kprintf("user: exception %llu (%s) killing pid %d (rip 0x%llx err 0x%llx)\n",
+                    r->vector, g_exception_names[r->vector],
+                    process_getpid(), r->rip, r->error);
+            process_exit(r, 128 + sig);
+            return;
         }
         exception_panic(r);
         return;
