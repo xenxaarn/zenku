@@ -212,7 +212,7 @@ int vfs_init(uint64_t initrd_phys, uint64_t initrd_size)
     g_fd_tables[0].cwd[1] = '\0';
     g_cwd = g_fd_tables[0].cwd;
     g_mounts[0].used = true;
-    g_mounts[0].writable = false;
+    g_mounts[0].writable = true;
     g_mounts[0].fs = &g_fs;
     strcpy(g_mounts[0].path, "/");
     g_ready = true;
