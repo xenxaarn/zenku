@@ -38,6 +38,7 @@ struct fetch {
     int err;
     char url[FETCH_URL_MAX];
     char location[FETCH_LOC_MAX];
+    char ctype[128];
 };
 
 /* ---- small string helpers (libc has no case-insensitive compares) ------ */
@@ -325,6 +326,9 @@ static int read_response(struct fetch *f)
         } else if (ci_eq(line, "Location", 8)) {
             strncpy(f->location, val, sizeof(f->location) - 1);
             f->location[sizeof(f->location) - 1] = '\0';
+        } else if (ci_eq(line, "Content-Type", 12)) {
+            strncpy(f->ctype, val, sizeof(f->ctype) - 1);
+            f->ctype[sizeof(f->ctype) - 1] = '\0';
         }
     }
 
@@ -586,6 +590,11 @@ long fetch_read(struct fetch *f, void *dst, size_t len)
 const char *fetch_url(struct fetch *f)
 {
     return f ? f->url : "";
+}
+
+const char *fetch_content_type(struct fetch *f)
+{
+    return f ? f->ctype : "";
 }
 
 int fetch_status(struct fetch *f)

@@ -16,6 +16,8 @@
 typedef struct jsthread jsthread;
 typedef struct jsheap jsheap;
 
+void js_initialise(void);
+void js_finalise(void);
 nserror js_newheap(int timeout, jsheap **heap);
 void js_destroyheap(jsheap *heap);
 nserror js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **thread);

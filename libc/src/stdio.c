@@ -81,14 +81,28 @@ int vsnprintf(char *buf, size_t cap, const char *fmt, va_list ap)
             }
             fmt++;
         }
-        while (*fmt >= '0' && *fmt <= '9') {
-            width = width * 10 + (*fmt++ - '0');
+        if (*fmt == '*') {
+            width = va_arg(ap, int);
+            fmt++;
+            if (width < 0) {
+                left = 1;
+                width = -width;
+            }
+        } else {
+            while (*fmt >= '0' && *fmt <= '9') {
+                width = width * 10 + (*fmt++ - '0');
+            }
         }
         if (*fmt == '.') {
             fmt++;
-            precision = 0;
-            while (*fmt >= '0' && *fmt <= '9') {
-                precision = precision * 10 + (*fmt++ - '0');
+            if (*fmt == '*') {
+                precision = va_arg(ap, int);
+                fmt++;
+            } else {
+                precision = 0;
+                while (*fmt >= '0' && *fmt <= '9') {
+                    precision = precision * 10 + (*fmt++ - '0');
+                }
             }
         }
         if (*fmt == 'l') {

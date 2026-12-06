@@ -9,13 +9,21 @@
 #include <javascript/js.h>
 #include <javascript/fetcher.h>
 
+void js_initialise(void)
+{
+}
+
+void js_finalise(void)
+{
+}
+
 nserror js_newheap(int timeout, jsheap **heap)
 {
     (void)timeout;
     if (heap) {
         *heap = NULL;
     }
-    return NSERROR_NOT_IMPLEMENTED;
+    return NSERROR_OK;
 }
 
 void js_destroyheap(jsheap *heap)

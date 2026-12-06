@@ -54,6 +54,7 @@ STAGE3_CFLAGS=${STAGE3_CFLAGS:-$(make_print STAGE3_CFLAGS)}
 KERNEL_CFLAGS=${KERNEL_CFLAGS:-$(make_print KERNEL_CFLAGS)}
 USER_CFLAGS=${USER_CFLAGS:-$(make_print USER_CFLAGS)}
 NS_DOM_INC=${NS_DOM_INC:-$(make_print NS_DOM_INC)}
+NS_FE_CFLAGS=${NS_FE_CFLAGS:-$(make_print NS_FE_CFLAGS)}
 UEFI_CC=${UEFI_CC:-$(make_print UEFI_CC)}
 UEFI_CC=${UEFI_CC:-clang}
 UEFI_CFLAGS=${UEFI_CFLAGS:-$(make_print UEFI_CFLAGS)}
@@ -190,6 +191,8 @@ for file in "${C_FILES[@]}"; do
         case "$file" in
         user/coreutils/nstest.c|user/browser/domcss.c|user/browser/layout.c|user/browser/browser.c)
             check_c user "$CC" "$USER_CFLAGS $NS_DOM_INC" "$file" ;;
+        user/netsurf/*)
+            check_c user "$CC" "$NS_FE_CFLAGS" "$file" ;;
         user/*|libc/*) check_c user "$CC" "$USER_CFLAGS" "$file" ;;
         esac
     fi

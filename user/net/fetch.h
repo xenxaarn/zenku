@@ -25,6 +25,7 @@ long fetch_read(struct fetch *f, void *buf, size_t len);
 
 /* The effective URL after redirects. */
 const char *fetch_url(struct fetch *f);
+const char *fetch_content_type(struct fetch *f);
 
 /* The HTTP status code of the final response (0 if unknown). */
 int fetch_status(struct fetch *f);
