@@ -11,7 +11,8 @@
  *   install-browser <url>
  *
  * The browser is deliberately not part of the read-only ISO. This fetches it
- * over HTTP/HTTPS, writes it to /data/pkg/browser, and drops an app manifest
+ * (bundled in the ISO, or over HTTP/HTTPS from a URL), writes it to
+ * /data/pkg/browser, and drops an app manifest
  * in /data/apps.d/ so the compositor shows it in the dock after a restart.
  */
 
@@ -22,8 +23,11 @@ static const char manifest[] =
     "name=Browser\n"
     "exec=" BROWSER_PATH "\n"
     "width=820\n"
-    "height=600\n"
+    "height=620\n"
     "icon=browser\n";
+
+/* The package shipped inside the ISO, used when no URL is given. */
+#define BUNDLED_PATH "/pkg/browser"
 
 static int write_all(int fd, const char *buf, long len)
 {
@@ -49,9 +53,41 @@ int main(long argc, char **argv)
     int fd;
 
     if (!url) {
-        printf("usage: install-browser <url>\n");
-        printf("   eg: install-browser http://host/browser\n");
-        return 2;
+        /* No URL: install the package bundled in the ISO, if present. */
+        int src = (int)sys_open(BUNDLED_PATH, O_RDONLY);
+
+        if (src < 0) {
+            printf("install-browser: no bundled package (%s)\n",
+                   BUNDLED_PATH);
+            printf("usage: install-browser [url]\n");
+            return 2;
+        }
+        sys_mkdir("/data/pkg", 0755);
+        sys_mkdir("/data/apps.d", 0755);
+        fd = (int)sys_open(BROWSER_PATH, O_WRONLY | O_CREAT | O_TRUNC);
+        if (fd < 0) {
+            printf("install-browser: /data is not writable\n");
+            sys_close(src);
+            return 1;
+        }
+        {
+            long total = 0;
+
+            while ((n = sys_read(src, buf, sizeof(buf))) > 0) {
+                if (write_all(fd, buf, n) != 0) {
+                    printf("install-browser: write failed\n");
+                    sys_close(src);
+                    sys_close(fd);
+                    return 1;
+                }
+                total += n;
+            }
+            sys_close(src);
+            sys_close(fd);
+            printf("install-browser: installed bundled browser (%ld bytes)\n",
+                   total);
+        }
+        goto write_manifest;
     }
 
     sys_mkdir("/data/pkg", 0755);
@@ -96,6 +132,7 @@ int main(long argc, char **argv)
         printf("install-browser: wrote %ld bytes to %s\n", total, BROWSER_PATH);
     }
 
+write_manifest:
     {
         int mf = (int)sys_open(MANIFEST_PATH, O_WRONLY | O_CREAT | O_TRUNC);
 
@@ -107,6 +144,6 @@ int main(long argc, char **argv)
         sys_close(mf);
     }
 
-    printf("install-browser: done; run 'stop' then 'wm' to see it in the dock\n");
+    printf("install-browser: done; open the launcher to start Browser\n");
     return 0;
 }

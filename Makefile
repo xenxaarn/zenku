@@ -569,7 +569,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
            $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
            $(USER_SETTINGS_ELF) \
-           $(WALLPAPER) $(ICONS) scripts/mkrootfs.sh | $(BUILD)/dirs
+           $(WALLPAPER) $(ICONS) $(BROWSER_PKG) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@rm -rf $(USER_BIN_DIR)
 	@mkdir -p $(USER_BIN_DIR)
 	cp $(USER_ECHO_ELF) $(USER_BIN_DIR)/echo
@@ -609,7 +609,8 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	@for f in $(USER_BIN_DIR)/*; do \
 		$(STRIP) --strip-debug "$$f" 2>/dev/null || true; \
 	done
-	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 8 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER) $(ICONS)
+	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 12 $(USER_INIT_ELF) $(USER_BIN_DIR) \
+		$(WALLPAPER) $(ICONS) $(BROWSER_PKG)
 
 $(ROOTFS_TEST): $(KERNEL_TEST_ELF) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
@@ -684,9 +685,10 @@ test-install: $(ISO) browser-pkg
 	QEMU=$(QEMU) scripts/run-install-test.sh $(ISO)
 
 # ---------------------------------------------------------------------------
-# Browser package. The browser is NOT part of the ISO: `install-browser`
-# downloads this package into /data at runtime and pins it to the dock, so the
-# image stays small.
+# Browser package. The ISO carries this package at /pkg/browser, so a bare
+# `install-browser` copies it into /data and pins it to the dock; with a URL
+# argument it downloads instead. The package is only in the root filesystem as
+# a file — the desktop does not run it from there.
 # ---------------------------------------------------------------------------
 BROWSER_PKG_DIR := $(BUILD)/pkg
 BROWSER_PKG     := $(BROWSER_PKG_DIR)/browser

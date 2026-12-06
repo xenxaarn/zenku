@@ -24,6 +24,29 @@ python3 -m http.server --bind 0.0.0.0 --directory "$PKG_DIR" "$PORT" \
 SRV=$!
 sleep 1
 
+# Phase 1: no URL — install-browser copies the package bundled in the ISO.
+if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
+    --wait 45 --wait-line "wm: desktop running" \
+    --serial-send "$(printf 'stop\rsh\r/bin/install-browser\rls /data/pkg\rexit')" \
+    --drive "$DISK" --drive-bus ahci \
+    --action sleep:6 \
+    > "$LOG" 2>&1; then
+    echo "run-install-test: bundled install probe failed"
+    tail -40 "$LOG"
+    exit 1
+fi
+if ! grep -q "installed bundled browser" "$LOG"; then
+    echo "FAIL: bundled install did not report success"
+    tail -30 "$LOG"
+    exit 1
+fi
+if ! grep -q "browser" "$LOG"; then
+    echo "FAIL: bundled package did not land in /data/pkg"
+    tail -30 "$LOG"
+    exit 1
+fi
+echo "bundled install: PASS"
+
 export ZENKU_EXTRA="-device e1000,netdev=net0 -netdev user,id=net0"
 
 if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
