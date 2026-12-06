@@ -14,6 +14,16 @@ void free(void *ptr);
 
 long atol(const char *s);
 int atoi(const char *s);
+int abs(int x);
+long labs(long x);
+long strtol(const char *s, char **end, int base);
+unsigned long strtoul(const char *s, char **end, int base);
+double strtod(const char *s, char **end);
+
+void qsort(void *base, size_t nmemb, size_t size,
+           int (*compar)(const void *, const void *));
+void *bsearch(const void *key, const void *base, size_t nmemb, size_t size,
+              int (*compar)(const void *, const void *));
 
 void exit(int status) __attribute__((noreturn));
 void abort(void) __attribute__((noreturn));

@@ -53,6 +53,7 @@ LD=${LD:-ld}
 STAGE3_CFLAGS=${STAGE3_CFLAGS:-$(make_print STAGE3_CFLAGS)}
 KERNEL_CFLAGS=${KERNEL_CFLAGS:-$(make_print KERNEL_CFLAGS)}
 USER_CFLAGS=${USER_CFLAGS:-$(make_print USER_CFLAGS)}
+NS_DOM_INC=${NS_DOM_INC:-$(make_print NS_DOM_INC)}
 UEFI_CC=${UEFI_CC:-$(make_print UEFI_CC)}
 UEFI_CC=${UEFI_CC:-clang}
 UEFI_CFLAGS=${UEFI_CFLAGS:-$(make_print UEFI_CFLAGS)}
@@ -187,6 +188,8 @@ for file in "${C_FILES[@]}"; do
     esac
     if [ -n "$USER_CFLAGS" ]; then
         case "$file" in
+        user/coreutils/nstest.c)
+            check_c user "$CC" "$USER_CFLAGS $NS_DOM_INC" "$file" ;;
         user/*|libc/*) check_c user "$CC" "$USER_CFLAGS" "$file" ;;
         esac
     fi

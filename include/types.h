@@ -21,10 +21,16 @@ typedef __SIZE_TYPE__    size_t;
 typedef __INTPTR_TYPE__  ssize_t;
 
 #define NULL ((void *)0)
+#ifndef true
 #define true 1
+#endif
+#ifndef false
 #define false 0
+#endif
 
+#ifndef bool
 typedef _Bool bool;
+#endif
 
 #define INT8_MIN   (-__INT8_MAX__ - 1)
 #define INT8_MAX   __INT8_MAX__

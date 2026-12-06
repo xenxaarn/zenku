@@ -1,4 +1,5 @@
 #include <string.h>
+#include <stdlib.h>
 
 void *memcpy(void *dst, const void *src, size_t n)
 {
@@ -203,4 +204,51 @@ char *strstr(const char *haystack, const char *needle)
         }
     }
     return 0;
+}
+
+static int lower_of(int c)
+{
+    return (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c;
+}
+
+int strncasecmp(const char *a, const char *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        int ca = lower_of((unsigned char)a[i]);
+        int cb = lower_of((unsigned char)b[i]);
+
+        if (ca != cb) {
+            return ca - cb;
+        }
+        if (ca == 0) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+int strcasecmp(const char *a, const char *b)
+{
+    for (;;) {
+        int ca = lower_of((unsigned char)*a++);
+        int cb = lower_of((unsigned char)*b++);
+
+        if (ca != cb) {
+            return ca - cb;
+        }
+        if (ca == 0) {
+            return 0;
+        }
+    }
+}
+
+char *strdup(const char *s)
+{
+    size_t n = strlen(s) + 1;
+    char *p = (char *)malloc(n);
+
+    if (p) {
+        memcpy(p, s, n);
+    }
+    return p;
 }

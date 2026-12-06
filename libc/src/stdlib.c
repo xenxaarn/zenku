@@ -145,6 +145,194 @@ int atoi(const char *s)
     return (int)atol(s);
 }
 
+int abs(int x)
+{
+    return x < 0 ? -x : x;
+}
+
+long labs(long x)
+{
+    return x < 0 ? -x : x;
+}
+
+static int digit_value(int c, int base)
+{
+    int d;
+
+    if (c >= '0' && c <= '9') {
+        d = c - '0';
+    } else if (c >= 'a' && c <= 'z') {
+        d = c - 'a' + 10;
+    } else if (c >= 'A' && c <= 'Z') {
+        d = c - 'A' + 10;
+    } else {
+        return -1;
+    }
+    return d < base ? d : -1;
+}
+
+unsigned long strtoul(const char *s, char **end, int base)
+{
+    const char *p = s;
+    unsigned long v = 0;
+
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+        p++;
+    }
+    if (*p == '+' || *p == '-') {
+        p++;
+    }
+    if (base == 0) {
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+            base = 16;
+            p += 2;
+        } else if (p[0] == '0') {
+            base = 8;
+        } else {
+            base = 10;
+        }
+    } else if (base == 16 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+        p += 2;
+    }
+    for (;;) {
+        int d = digit_value((unsigned char)*p, base);
+
+        if (d < 0) {
+            break;
+        }
+        v = v * (unsigned long)base + (unsigned long)d;
+        p++;
+    }
+    if (end) {
+        *end = (char *)p;
+    }
+    return v;
+}
+
+long strtol(const char *s, char **end, int base)
+{
+    const char *p = s;
+    int neg = 0;
+    unsigned long v;
+
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+        p++;
+    }
+    if (*p == '+' || *p == '-') {
+        neg = (*p == '-');
+    }
+    v = strtoul(s, end, base);
+    return neg ? -(long)v : (long)v;
+}
+
+double strtod(const char *s, char **end)
+{
+    const char *p = s;
+    int neg = 0;
+    double v = 0.0;
+
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+        p++;
+    }
+    if (*p == '+' || *p == '-') {
+        neg = (*p == '-');
+        p++;
+    }
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10.0 + (double)(*p - '0');
+        p++;
+    }
+    if (*p == '.') {
+        double scale = 0.1;
+
+        p++;
+        while (*p >= '0' && *p <= '9') {
+            v += (double)(*p - '0') * scale;
+            scale *= 0.1;
+            p++;
+        }
+    }
+    if (*p == 'e' || *p == 'E') {
+        int esign = 1;
+        int e = 0;
+        double scale = 1.0;
+
+        p++;
+        if (*p == '+' || *p == '-') {
+            esign = (*p == '-') ? -1 : 1;
+            p++;
+        }
+        while (*p >= '0' && *p <= '9') {
+            e = e * 10 + (*p - '0');
+            p++;
+        }
+        for (int i = 0; i < e; i++) {
+            scale *= 10.0;
+        }
+        v = esign > 0 ? v * scale : v / scale;
+    }
+    if (end) {
+        *end = (char *)p;
+    }
+    return neg ? -v : v;
+}
+
+void *bsearch(const void *key, const void *base, size_t nmemb, size_t size,
+              int (*compar)(const void *, const void *))
+{
+    size_t lo = 0;
+    size_t hi = nmemb;
+
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        const char *p = (const char *)base + mid * size;
+        int c = compar(key, p);
+
+        if (c == 0) {
+            return (void *)p;
+        }
+        if (c < 0) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return NULL;
+}
+
+static void swap_bytes(char *a, char *b, size_t size)
+{
+    while (size--) {
+        char t = *a;
+
+        *a++ = *b;
+        *b++ = t;
+    }
+}
+
+/* Shell sort: no recursion, stable enough for CSS rule ordering, and simple
+ * to reason about in a freestanding libc. */
+void qsort(void *base, size_t nmemb, size_t size,
+           int (*compar)(const void *, const void *))
+{
+    char *b = (char *)base;
+
+    if (nmemb < 2 || size == 0) {
+        return;
+    }
+    for (size_t gap = nmemb / 2; gap > 0; gap /= 2) {
+        for (size_t i = gap; i < nmemb; i++) {
+            size_t j = i;
+
+            while (j >= gap &&
+                   compar(b + (j - gap) * size, b + j * size) > 0) {
+                swap_bytes(b + (j - gap) * size, b + j * size, size);
+                j -= gap;
+            }
+        }
+    }
+}
+
 void exit(int status)
 {
     sys_exit(status);
