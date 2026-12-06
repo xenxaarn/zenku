@@ -21,10 +21,6 @@ void idle_poll(void)
     /* Service the NIC so a process blocked on poll()/recv() makes progress. */
     net_poll();
 
-    /* One-time network bring-up (DHCP, gateway probe) runs here, after the
-     * desktop is up, so boot never blocks on the network. */
-    net_bringup();
-
     /*
      * A userland compositor owns the framebuffer. Keep servicing the serial
      * console, but leave the screen, pointer, and keyboard entirely to it:
@@ -48,6 +44,11 @@ void idle_poll(void)
         }
         return;
     }
+
+    /* Console mode only. The DHCP lease and gateway probe can block for
+     * seconds in this (non-preemptible) idle path, so they must never run
+     * while the compositor owns the screen. */
+    net_bringup();
 
     /*
      * Kernel boot console: track the pointer so the user sees one before
