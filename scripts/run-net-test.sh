@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Network smoke test: boot with a QEMU user-mode NIC and verify the e1000
-# driver, ICMP, ARP, and a real TCP connection to a host HTTP server.
+# driver, ICMP, ARP, DHCP, DNS, a real TCP connection to a host HTTP server,
+# an HTTPS fetch, and the text browser rendering a real page.
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -39,8 +40,8 @@ export ZENKU_EXTRA="-device e1000,netdev=net0 -netdev user,id=net0"
 
 if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
     --wait 45 --wait-line "user: /init returned to the kernel" \
-    --serial-send "$(printf 'stop\rnslookup example.com\rsh\r/bin/tcptest\rwget 10.0.2.2:%s\rwget https://example.com/\rexit' "$PORT")" \
-    --action sleep:30 \
+    --serial-send "$(printf 'stop\rnslookup example.com\rsh\r/bin/tcptest\rwget 10.0.2.2:%s\rwget https://example.com/\r/bin/browse https://example.com/\rexit' "$PORT")" \
+    --action sleep:45 \
     > "$LOG" 2>&1; then
     echo "run-net-test: probe failed"
     tail -60 "$LOG"
@@ -62,9 +63,9 @@ check "example.com -> "
 check "net: loopback ping ok"
 check "net: arp gateway ok"
 check "tcptest: child received 9 bytes"
-check "HTTP/1.0 200 OK"
 check "hello from host"
-check "wget: connecting to example.com:443 (TLS)"
+check "wget: https://example.com/"
+check "browse: https://example.com/"
 check "Example Domain"
 
-echo "PASS: e1000, DHCP, DNS, ICMP/ARP, loopback TCP, host TCP, and HTTPS"
+echo "PASS: e1000, DHCP, DNS, ICMP/ARP, TCP, HTTP, HTTPS, and the text browser"

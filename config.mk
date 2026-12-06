@@ -62,7 +62,7 @@ USER_CFLAGS := \
   -std=gnu11 -O2 -g -Wall -Wextra \
   -ffreestanding -fno-pie -fno-stack-protector -fno-builtin \
   -mno-sse -mno-mmx -mno-80387 -mno-avx \
-  -Ilibc/include -Iinclude -Iuser/libgui -Iuser/net -Ithird_party/bearssl/inc
+  -Ilibc/include -Iinclude -Iuser/libgui -Iuser/net -Iuser/browser -Ithird_party/bearssl/inc
 
 # BearSSL is built from source into user space. Its OS-seeding hooks
 # (/dev/urandom, time(), RDRAND) are disabled: Zenku feeds the DRBG from the

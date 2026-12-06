@@ -2,6 +2,7 @@
 #define ZENKU_LIBC_STDIO_H
 
 #include <zenku.h>
+#include <stddef.h>
 #include <stdarg.h>
 
 int printf(const char *fmt, ...);
