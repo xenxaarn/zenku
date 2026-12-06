@@ -311,6 +311,60 @@ long strtol(const char *s, char **end, int base)
     return neg ? -(long)v : (long)v;
 }
 
+unsigned long long strtoull(const char *s, char **end, int base)
+{
+    const char *p = s;
+    unsigned long long v = 0;
+
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+        p++;
+    }
+    if (*p == '+' || *p == '-') {
+        p++;
+    }
+    if (base == 0) {
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+            base = 16;
+            p += 2;
+        } else if (p[0] == '0') {
+            base = 8;
+        } else {
+            base = 10;
+        }
+    } else if (base == 16 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+        p += 2;
+    }
+    for (;;) {
+        int d = digit_value((unsigned char)*p, base);
+
+        if (d < 0) {
+            break;
+        }
+        v = v * (unsigned long long)base + (unsigned long long)d;
+        p++;
+    }
+    if (end) {
+        *end = (char *)p;
+    }
+    return v;
+}
+
+long long strtoll(const char *s, char **end, int base)
+{
+    const char *p = s;
+    int neg = 0;
+    unsigned long long v;
+
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+        p++;
+    }
+    if (*p == '+' || *p == '-') {
+        neg = (*p == '-');
+    }
+    v = strtoull(s, end, base);
+    return neg ? -(long long)v : (long long)v;
+}
+
 double strtod(const char *s, char **end)
 {
     const char *p = s;

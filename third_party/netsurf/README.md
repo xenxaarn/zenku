@@ -14,6 +14,33 @@ is built on, compiled freestanding against Zenku's libc:
 Only `src/` and `include/` are vendored (plus the libdom `bindings/hubbub`
 parser); test suites, docs, and examples were removed.
 
+## NetSurf core
+
+`core/` holds NetSurf's own browser engine (`content/`, `desktop/`, `utils/`,
+`include/`, `resources/`) at the commit the port targets. It is compiled
+freestanding against Zenku's libc by `third_party/netsurf/netsurf.mk` (included
+from the root `Makefile`):
+
+```
+make netsurf-core      # build every core object
+```
+
+The build is hermetic — `-nostdinc` keeps host glibc headers out, so only GCC's
+own compiler headers, `compat/include`, and Zenku's `libc/include` are visible.
+Optional features that need libraries Zenku does not provide are switched off
+(JPEG, PNG, GIF, BMP, WebP, SVG, PDF export, JavaScript) and their sources are
+listed in `NSC_EXCLUDE`. `curl.c` is excluded too: the port supplies its own
+HTTP/HTTPS fetcher over `user/net/`.
+
+### `compat/`
+
+`compat/` is the porting layer: POSIX-ish headers NetSurf expects but Zenku's
+libc does not yet ship (`sys/socket.h`, `netinet/in.h`, `dirent.h`, `zlib.h`,
+`math.h`, `nsutils/*`, …) plus implementations of the small helpers they back
+(`strtoll`, `stat`, `uname`, `inet_pton`, a tiny libm, base64, inert JavaScript
+and zlib stubs). `core/utils/config.h` is replaced with Zenku's feature
+detection.
+
 ## Generated files
 
 A few files are normally produced by the upstream build and are committed here

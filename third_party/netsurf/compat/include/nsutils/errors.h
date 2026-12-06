@@ -1,0 +1,10 @@
+#ifndef ZENKU_COMPAT_NSUERRORS_H
+#define ZENKU_COMPAT_NSUERRORS_H
+typedef enum {
+    NSUERROR_OK = 0,
+    NSUERROR_BAD_PARAMETER,
+    NSUERROR_NOMEM,
+    NSUERROR_INVALID,
+    NSUERROR_IO
+} nsuerror;
+#endif

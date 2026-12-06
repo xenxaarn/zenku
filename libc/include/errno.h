@@ -27,6 +27,14 @@ extern int errno;
 #define ERANGE   34
 #define ENAMETOOLONG 36
 #define ENOSYS   38
+#define EEXIST   17
+#define ENOTEMPTY 39
+#define ELOOP    40
+#define EACCES   13
+#define ENOTSUP  95
+#define EAFNOSUPPORT 97
+#define EPROTONOSUPPORT 93
+#define EILSEQ   84
 #define ENETUNREACH 101
 #define ECONNABORTED 103
 #define ECONNRESET 104

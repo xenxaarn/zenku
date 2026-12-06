@@ -20,7 +20,7 @@ ssize_t write(int fd, const void *buf, size_t count)
     return (ssize_t)check(sys_write(fd, buf, count));
 }
 
-int open(const char *path, int flags)
+int open(const char *path, int flags, ...)
 {
     return (int)check(sys_open(path, flags));
 }

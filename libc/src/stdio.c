@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 struct out_buffer {
@@ -317,38 +318,493 @@ int printf(const char *fmt, ...)
     return n;
 }
 
-int fputc(int c, int fd)
+/* ---- FILE streams ------------------------------------------------------ */
+
+static FILE g_stdin = { 0, 0, 0 };
+static FILE g_stdout = { 1, 0, 0 };
+static FILE g_stderr = { 2, 0, 0 };
+
+FILE *stdin = &g_stdin;
+FILE *stdout = &g_stdout;
+FILE *stderr = &g_stderr;
+
+FILE *fopen(const char *path, const char *mode)
+{
+    int flags;
+    int fd;
+    FILE *f;
+
+    if (!mode || !*mode) {
+        return 0;
+    }
+    if (mode[0] == 'r') {
+        flags = (strchr(mode, '+') ? O_RDWR : O_RDONLY);
+    } else if (mode[0] == 'w') {
+        flags = O_WRONLY | O_CREAT | O_TRUNC;
+        if (strchr(mode, '+')) {
+            flags = O_RDWR | O_CREAT | O_TRUNC;
+        }
+    } else if (mode[0] == 'a') {
+        flags = O_WRONLY | O_CREAT | O_APPEND;
+        if (strchr(mode, '+')) {
+            flags = O_RDWR | O_CREAT | O_APPEND;
+        }
+    } else {
+        return 0;
+    }
+    fd = (int)sys_open(path, flags);
+    if (fd < 0) {
+        return 0;
+    }
+    f = (FILE *)malloc(sizeof(*f));
+    if (!f) {
+        sys_close(fd);
+        return 0;
+    }
+    f->fd = fd;
+    f->eof = 0;
+    f->error = 0;
+    return f;
+}
+
+FILE *fdopen(int fd, const char *mode)
+{
+    FILE *f = (FILE *)malloc(sizeof(*f));
+
+    (void)mode;
+    if (!f) {
+        return 0;
+    }
+    f->fd = fd;
+    f->eof = 0;
+    f->error = 0;
+    return f;
+}
+
+int fclose(FILE *stream)
+{
+    if (!stream || stream == stdin || stream == stdout || stream == stderr) {
+        return -1;
+    }
+    sys_close(stream->fd);
+    free(stream);
+    return 0;
+}
+
+int fflush(FILE *stream)
+{
+    (void)stream;
+    return 0;
+}
+
+size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream)
+{
+    size_t total = size * nmemb;
+    size_t done = 0;
+
+    if (!stream || total == 0) {
+        return 0;
+    }
+    while (done < total) {
+        long n = sys_read(stream->fd, (char *)ptr + done, total - done);
+
+        if (n <= 0) {
+            if (n == 0) {
+                stream->eof = 1;
+            } else {
+                stream->error = 1;
+            }
+            break;
+        }
+        done += (size_t)n;
+    }
+    return size ? done / size : 0;
+}
+
+size_t fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream)
+{
+    size_t total = size * nmemb;
+    size_t done = 0;
+
+    if (!stream || total == 0) {
+        return 0;
+    }
+    while (done < total) {
+        long n = sys_write(stream->fd, (const char *)ptr + done, total - done);
+
+        if (n <= 0) {
+            stream->error = 1;
+            break;
+        }
+        done += (size_t)n;
+    }
+    return size ? done / size : 0;
+}
+
+int fgetc(FILE *stream)
+{
+    unsigned char c;
+
+    if (!stream) {
+        return EOF;
+    }
+    if (sys_read(stream->fd, &c, 1) != 1) {
+        stream->eof = 1;
+        return EOF;
+    }
+    return c;
+}
+
+int getc(FILE *stream)
+{
+    return fgetc(stream);
+}
+
+int fputc(int c, FILE *stream)
 {
     unsigned char byte = (unsigned char)c;
 
-    if (sys_write(fd, &byte, 1) != 1) {
-        return -1;
+    if (!stream) {
+        return EOF;
+    }
+    if (sys_write(stream->fd, &byte, 1) != 1) {
+        stream->error = 1;
+        return EOF;
     }
     return byte;
 }
 
-int putchar(int c)
+int putc(int c, FILE *stream)
 {
-    return fputc(c, 1);
+    return fputc(c, stream);
 }
 
-int fputs(const char *s, int fd)
+char *fgets(char *s, int size, FILE *stream)
 {
-    size_t len = strlen(s);
+    int i = 0;
 
-    if (fd < 0) {
-        return (int)len;
+    if (!stream || size <= 0) {
+        return 0;
     }
-    if (sys_write(fd, s, len) != (long)len) {
+    while (i < size - 1) {
+        unsigned char c;
+
+        if (sys_read(stream->fd, &c, 1) != 1) {
+            stream->eof = 1;
+            break;
+        }
+        s[i++] = (char)c;
+        if (c == '\n') {
+            break;
+        }
+    }
+    if (i == 0) {
+        return 0;
+    }
+    s[i] = '\0';
+    return s;
+}
+
+int fputs(const char *s, FILE *stream)
+{
+    size_t len;
+
+    if (!stream) {
+        return -1;
+    }
+    len = strlen(s);
+    if (fwrite(s, 1, len, stream) != len) {
         return -1;
     }
     return (int)len;
 }
 
+int feof(FILE *stream)
+{
+    return stream ? stream->eof : 1;
+}
+
+int ferror(FILE *stream)
+{
+    return stream ? stream->error : 1;
+}
+
+int fileno(FILE *stream)
+{
+    return stream ? stream->fd : -1;
+}
+
+int vfprintf(FILE *stream, const char *fmt, va_list ap)
+{
+    char buf[2048];
+    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+
+    if (n > 0) {
+        size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
+
+        fwrite(buf, 1, len, stream);
+    }
+    return n;
+}
+
+int fprintf(FILE *stream, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vfprintf(stream, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int putchar(int c)
+{
+    return fputc(c, stdout);
+}
+
 int puts(const char *s)
 {
-    if (fputs(s, 1) < 0 || fputc('\n', 1) < 0) {
+    if (fputs(s, stdout) < 0 || fputc('\n', stdout) < 0) {
         return -1;
     }
     return 0;
+}
+
+/* ---- minimal sscanf ---------------------------------------------------- */
+
+int vsscanf(const char *str, const char *fmt, va_list ap)
+{
+    const char *s = str;
+    int assigned = 0;
+
+    if (!str || !fmt) {
+        return 0;
+    }
+    while (*fmt) {
+        int width = 0;
+        int suppress = 0;
+        int lenmod = 0; /* 1=l, 2=ll, 3=h, 4=hh, 5=z */
+        char conv;
+
+        if (*fmt == ' ' || *fmt == '\t' || *fmt == '\n') {
+            while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') {
+                s++;
+            }
+            fmt++;
+            continue;
+        }
+        if (*fmt != '%') {
+            if (*s != *fmt) {
+                break;
+            }
+            s++;
+            fmt++;
+            continue;
+        }
+        fmt++;
+        if (*fmt == '%') {
+            if (*s != '%') {
+                break;
+            }
+            s++;
+            fmt++;
+            continue;
+        }
+        if (*fmt == '*') {
+            suppress = 1;
+            fmt++;
+        }
+        while (*fmt >= '0' && *fmt <= '9') {
+            width = width * 10 + (*fmt - '0');
+            fmt++;
+        }
+        if (*fmt == 'l') {
+            fmt++;
+            lenmod = 1;
+            if (*fmt == 'l') {
+                lenmod = 2;
+                fmt++;
+            }
+        } else if (*fmt == 'h') {
+            fmt++;
+            lenmod = 3;
+            if (*fmt == 'h') {
+                lenmod = 4;
+                fmt++;
+            }
+        } else if (*fmt == 'z') {
+            fmt++;
+            lenmod = 5;
+        }
+        conv = *fmt;
+        if (!conv) {
+            break;
+        }
+        fmt++;
+
+        /* Skip leading whitespace for all numeric/string conversions. */
+        if (conv != 'c' && conv != '[') {
+            while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') {
+                s++;
+            }
+        }
+        if (!*s && conv != 'n') {
+            break;
+        }
+
+        if (conv == 'd' || conv == 'i' || conv == 'u' || conv == 'x' ||
+            conv == 'X' || conv == 'o') {
+            int base = 10;
+            char *end;
+            long long v;
+            int neg = 0;
+
+            if (conv == 'x' || conv == 'X') {
+                base = 16;
+            } else if (conv == 'o') {
+                base = 8;
+            } else if (conv == 'i') {
+                base = 0;
+            }
+            if (conv != 'u') {
+                if (*s == '-' || *s == '+') {
+                    neg = (*s == '-');
+                }
+            }
+            v = strtoll(s, &end, base);
+            if (end == s) {
+                break;
+            }
+            s = end;
+            if (!suppress) {
+                if (conv == 'u' || neg) {
+                    unsigned long long uv = (unsigned long long)v;
+                    if (lenmod == 2) {
+                        *va_arg(ap, unsigned long long *) = uv;
+                    } else if (lenmod == 1 || lenmod == 5) {
+                        *va_arg(ap, unsigned long *) = (unsigned long)uv;
+                    } else if (lenmod == 3) {
+                        *va_arg(ap, unsigned short *) = (unsigned short)uv;
+                    } else if (lenmod == 4) {
+                        *va_arg(ap, unsigned char *) = (unsigned char)uv;
+                    } else {
+                        *va_arg(ap, unsigned int *) = (unsigned int)uv;
+                    }
+                } else {
+                    if (lenmod == 2) {
+                        *va_arg(ap, long long *) = v;
+                    } else if (lenmod == 1 || lenmod == 5) {
+                        *va_arg(ap, long *) = (long)v;
+                    } else if (lenmod == 3) {
+                        *va_arg(ap, short *) = (short)v;
+                    } else if (lenmod == 4) {
+                        *va_arg(ap, signed char *) = (signed char)v;
+                    } else {
+                        *va_arg(ap, int *) = (int)v;
+                    }
+                }
+                assigned++;
+            }
+        } else if (conv == 'f' || conv == 'e' || conv == 'g') {
+            char *end;
+            double v = strtod(s, &end);
+
+            if (end == s) {
+                break;
+            }
+            s = end;
+            if (!suppress) {
+                if (lenmod == 1) {
+                    *va_arg(ap, double *) = v;
+                } else {
+                    *va_arg(ap, float *) = (float)v;
+                }
+                assigned++;
+            }
+        } else if (conv == 's') {
+            const char *start = s;
+            int n = 0;
+
+            while (*s && *s != ' ' && *s != '\t' && *s != '\n' &&
+                   *s != '\r' && (!width || n < width)) {
+                s++;
+                n++;
+            }
+            if (!suppress) {
+                char *dst = va_arg(ap, char *);
+                memcpy(dst, start, (size_t)n);
+                dst[n] = '\0';
+                assigned++;
+            }
+        } else if (conv == 'c') {
+            int n = width ? width : 1;
+            if (!suppress) {
+                char *dst = va_arg(ap, char *);
+                for (int i = 0; i < n && *s; i++) {
+                    dst[i] = *s++;
+                }
+                assigned++;
+            } else {
+                for (int i = 0; i < n && *s; i++) {
+                    s++;
+                }
+            }
+        } else if (conv == 'n') {
+            if (!suppress) {
+                *va_arg(ap, int *) = (int)(s - str);
+            }
+        } else {
+            break;
+        }
+    }
+    return assigned;
+}
+
+int sscanf(const char *str, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vsscanf(str, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int fseek(FILE *stream, long offset, int whence)
+{
+    if (!stream) {
+        return -1;
+    }
+    stream->eof = 0;
+    return sys_lseek(stream->fd, offset, whence) < 0 ? -1 : 0;
+}
+
+long ftell(FILE *stream)
+{
+    if (!stream) {
+        return -1;
+    }
+    return (long)sys_lseek(stream->fd, 0, SEEK_CUR);
+}
+
+void rewind(FILE *stream)
+{
+    fseek(stream, 0, SEEK_SET);
+}
+
+int fscanf(FILE *stream, const char *fmt, ...)
+{
+    char line[1024];
+    va_list ap;
+    int n;
+
+    if (!stream || !fgets(line, sizeof(line), stream)) {
+        return EOF;
+    }
+    va_start(ap, fmt);
+    n = vsscanf(line, fmt, ap);
+    va_end(ap);
+    return n;
 }

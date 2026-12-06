@@ -349,6 +349,8 @@ $(BUILD)/netsurf/obj/$(NS_DIR)/libdom/%.o: $(NS_DIR)/libdom/%.c | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_CFLAGS) $(NS_DOM_INC) -c -o $@ $<
 
+include third_party/netsurf/netsurf.mk
+
 $(USER_INIT_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/init/init.o user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \

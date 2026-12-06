@@ -5,13 +5,24 @@
 
 typedef int pid_t;
 
+#define R_OK 4
+#define W_OK 2
+#define X_OK 1
+#define F_OK 0
+
 ssize_t read(int fd, void *buf, size_t count);
 ssize_t write(int fd, const void *buf, size_t count);
-int open(const char *path, int flags);
+int open(const char *path, int flags, ...);
 int close(int fd);
 off_t lseek(int fd, off_t offset, int whence);
 int dup2(int oldfd, int newfd);
 int pipe(int fds[2]);
+
+int unlink(const char *path);
+int rmdir(const char *path);
+int access(const char *path, int mode);
+int ftruncate(int fd, off_t length);
+int truncate(const char *path, off_t length);
 
 pid_t fork(void);
 int execve(const char *path, char *const argv[], char *const envp[]);
