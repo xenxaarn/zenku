@@ -1,69 +1,134 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MALLOC_ALIGN 16
-#define MALLOC_MAGIC 0x5a454e4bu
+/*
+ * A first-fit allocator over a contiguous brk-grown heap. Blocks form a
+ * doubly-linked list in address order and free() coalesces neighbours, so
+ * long-running programs (the browser) can allocate and release memory
+ * indefinitely instead of leaking every allocation.
+ */
 
-struct malloc_header {
-    size_t size;
-    unsigned int magic;
-    unsigned int reserved;
+#define MALLOC_ALIGN 16
+#define MALLOC_CHUNK (64 * 1024)
+#define MIN_SPLIT    32
+
+struct block {
+    size_t size;          /* usable payload bytes */
+    struct block *next;
+    struct block *prev;
+    int free;
 };
 
-static unsigned char *g_heap_start;
-static unsigned char *g_heap_break;
-static unsigned char *g_heap_end;
+/* Header size rounded up so payloads stay 16-byte aligned. */
+#define BLOCK_HDR \
+    ((size_t)((sizeof(struct block) + MALLOC_ALIGN - 1) & \
+              ~(size_t)(MALLOC_ALIGN - 1)))
+
+static struct block *g_head;
+static struct block *g_tail;
+static unsigned char *g_base;
+static unsigned char *g_brk;
 
 static size_t align_up(size_t value)
 {
     return (value + MALLOC_ALIGN - 1) & ~(size_t)(MALLOC_ALIGN - 1);
 }
 
-static int heap_ready(void)
+/* Carve `size` bytes off the front of a free block, leaving a tail. */
+static void split_block(struct block *b, size_t size)
 {
-    if (g_heap_start) {
+    if (b->size >= size + BLOCK_HDR + MIN_SPLIT) {
+        struct block *nb =
+            (struct block *)((unsigned char *)b + BLOCK_HDR + size);
+
+        nb->size = b->size - size - BLOCK_HDR;
+        nb->free = 1;
+        nb->prev = b;
+        nb->next = b->next;
+        if (b->next) {
+            b->next->prev = nb;
+        } else {
+            g_tail = nb;
+        }
+        b->next = nb;
+        b->size = size;
+    }
+}
+
+/* Grow the heap by at least `size` bytes and return the new (free) block. */
+static struct block *heap_extend(size_t size)
+{
+    size_t chunk = size + BLOCK_HDR;
+    unsigned char *want;
+    unsigned char *got;
+    struct block *b;
+
+    if (chunk < MALLOC_CHUNK) {
+        chunk = MALLOC_CHUNK;
+    }
+    if (!g_base) {
+        g_base = (unsigned char *)(uintptr_t)sys_brk(0);
+        if ((long)(intptr_t)g_base <= 0) {
+            g_base = 0;
+            return 0;
+        }
+        g_brk = g_base;
+    }
+    want = g_brk + chunk;
+    got = (unsigned char *)(uintptr_t)sys_brk(want);
+    if (got < want) {
         return 0;
     }
 
-    g_heap_start = (unsigned char *)(uintptr_t)sys_brk(0);
-    if ((long)(intptr_t)g_heap_start <= 0) {
-        g_heap_start = 0;
-        return -1;
+    b = (struct block *)g_brk;
+    b->size = chunk - BLOCK_HDR;
+    b->free = 1;
+    b->next = 0;
+    b->prev = g_tail;
+    if (g_tail) {
+        g_tail->next = b;
+    } else {
+        g_head = b;
     }
-    g_heap_break = g_heap_start;
-    g_heap_end = g_heap_start;
-    return 0;
+    g_tail = b;
+    g_brk = want;
+
+    /* Merge into the previous block when it is already free. */
+    if (b->prev && b->prev->free) {
+        struct block *p = b->prev;
+
+        p->size += BLOCK_HDR + b->size;
+        p->next = 0;
+        g_tail = p;
+        b = p;
+    }
+    return b;
 }
 
 void *malloc(size_t size)
 {
-    struct malloc_header *header;
-    size_t need;
+    struct block *b;
 
     if (size == 0) {
         size = 1;
     }
-    if (heap_ready() < 0) {
+    size = align_up(size);
+
+    for (b = g_head; b; b = b->next) {
+        if (b->free && b->size >= size) {
+            split_block(b, size);
+            b->free = 0;
+            return (unsigned char *)b + BLOCK_HDR;
+        }
+    }
+
+    b = heap_extend(size);
+    if (!b) {
         return 0;
     }
-
-    need = sizeof(*header) + align_up(size);
-    if (g_heap_break + need > g_heap_end) {
-        unsigned char *want = g_heap_break + need;
-        unsigned char *got = (unsigned char *)(uintptr_t)sys_brk(want);
-
-        if (got < want) {
-            return 0;
-        }
-        g_heap_end = got;
-    }
-
-    header = (struct malloc_header *)g_heap_break;
-    header->size = size;
-    header->magic = MALLOC_MAGIC;
-    header->reserved = 0;
-    g_heap_break += need;
-    return header + 1;
+    split_block(b, size);
+    b->free = 0;
+    return (unsigned char *)b + BLOCK_HDR;
 }
 
 void *calloc(size_t count, size_t size)
@@ -84,20 +149,41 @@ void *calloc(size_t count, size_t size)
 
 void free(void *ptr)
 {
-    struct malloc_header *header;
+    struct block *b;
 
     if (!ptr) {
         return;
     }
-    header = (struct malloc_header *)ptr - 1;
-    if (header->magic == MALLOC_MAGIC) {
-        header->magic = 0;
+    b = (struct block *)((unsigned char *)ptr - BLOCK_HDR);
+    b->free = 1;
+
+    /* Merge with the following block when it is free. */
+    if (b->next && b->next->free) {
+        b->size += BLOCK_HDR + b->next->size;
+        b->next = b->next->next;
+        if (b->next) {
+            b->next->prev = b;
+        } else {
+            g_tail = b;
+        }
+    }
+    /* Merge into the previous block when it is free. */
+    if (b->prev && b->prev->free) {
+        struct block *p = b->prev;
+
+        p->size += BLOCK_HDR + b->size;
+        p->next = b->next;
+        if (b->next) {
+            b->next->prev = p;
+        } else {
+            g_tail = p;
+        }
     }
 }
 
 void *realloc(void *ptr, size_t size)
 {
-    struct malloc_header *header;
+    struct block *b;
     void *next;
 
     if (!ptr) {
@@ -108,15 +194,15 @@ void *realloc(void *ptr, size_t size)
         return 0;
     }
 
-    header = (struct malloc_header *)ptr - 1;
-    if (header->magic != MALLOC_MAGIC || header->size >= size) {
+    b = (struct block *)((unsigned char *)ptr - BLOCK_HDR);
+    if (b->size >= align_up(size)) {
         return ptr;
     }
     next = malloc(size);
     if (!next) {
         return 0;
     }
-    memcpy(next, ptr, header->size);
+    memcpy(next, ptr, b->size);
     free(ptr);
     return next;
 }
