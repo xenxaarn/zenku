@@ -81,11 +81,30 @@ void cpu_enable_features(void)
     }
     cpu_write_cr4(cr4);
 
+    cpu_fpu_enable();
+
     /* Keep AC clear on every kernel entry; SMAP must never leak across the
      * user/kernel boundary. */
     if (g_cpu.smap) {
         __asm__ volatile("clac" : : : "memory");
     }
+}
+
+void cpu_fpu_enable(void)
+{
+    uint64_t cr0 = cpu_read_cr0();
+    uint64_t cr4 = cpu_read_cr4();
+
+    /* Clear EM (no x87 emulation) and TS (no lazy switching), set MP. */
+    cr0 &= ~(CR0_EM | CR0_TS);
+    cr0 |= CR0_MP;
+    cpu_write_cr0(cr0);
+
+    /* OSFXSR lets the OS use FXSAVE/FXRSTOR; OSXMMEXCPT enables #XM. */
+    cr4 |= CR4_OSFXSR | CR4_OSXMMEXCPT;
+    cpu_write_cr4(cr4);
+
+    __asm__ volatile("fninit" : : : "memory");
 }
 
 void cpu_selftest(void)

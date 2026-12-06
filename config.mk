@@ -57,11 +57,14 @@ STAGE3_CFLAGS := \
   -mno-red-zone -mno-sse -mno-mmx -mno-80387 -mno-avx \
   -Iinclude -Ifs
 
-# User-space compiler flags (used from Phase 5 onward)
+# User-space compiler flags (used from Phase 5 onward). User code may use
+# SSE/x87 floating point: the kernel enables the FPU and saves/restores the
+# vector state on every context switch. AVX is kept off because FXSAVE does
+# not preserve the upper halves of the YMM registers.
 USER_CFLAGS := \
   -std=gnu11 -O2 -g -Wall -Wextra \
   -ffreestanding -fno-pie -fno-stack-protector -fno-builtin \
-  -mno-sse -mno-mmx -mno-80387 -mno-avx \
+  -mno-avx \
   -Ilibc/include -Iinclude -Iuser/libgui -Iuser/net -Iuser/browser -Ithird_party/bearssl/inc
 
 # BearSSL is built from source into user space. Its OS-seeding hooks

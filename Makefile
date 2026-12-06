@@ -84,6 +84,7 @@ USER_WGET_ELF    := $(BUILD)/user/wget.elf
 USER_TCPTEST_ELF := $(BUILD)/user/tcptest.elf
 USER_BROWSE_ELF := $(BUILD)/user/browse.elf
 USER_BROWSER_ELF := $(BUILD)/user/browser.elf
+USER_FPUTEST_ELF := $(BUILD)/user/fputest.elf
 USER_WM_ELF     := $(BUILD)/user/wm.elf
 USER_TERM_ELF   := $(BUILD)/user/term.elf
 USER_ABOUT_ELF  := $(BUILD)/user/about.elf
@@ -117,7 +118,7 @@ KERNEL_OBJS := $(patsubst %.c,$(BUILD)/kernel/obj/%.o,$(KERNEL_CSRCS)) \
 KERNEL_TEST_OBJS := $(patsubst %.c,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_CSRCS)) \
                     $(patsubst %.asm,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_ASMS))
 
-.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi
+.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi
 
 all: iso
 
@@ -391,6 +392,11 @@ $(USER_TCPTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreut
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/tcptest.o $(USER_LIBC_OBJS)
 
+$(USER_FPUTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/fputest.o user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/fputest.o $(USER_LIBC_OBJS)
+
 $(USER_BROWSE_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/browse.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
@@ -451,7 +457,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
            $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
            $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_TCPTEST_ELF) \
-           $(USER_BROWSE_ELF) $(USER_BROWSER_ELF) \
+           $(USER_BROWSE_ELF) $(USER_BROWSER_ELF) $(USER_FPUTEST_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
            $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
            $(USER_SETTINGS_ELF) \
@@ -480,6 +486,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_TCPTEST_ELF) $(USER_BIN_DIR)/tcptest
 	cp $(USER_BROWSE_ELF) $(USER_BIN_DIR)/browse
 	cp $(USER_BROWSER_ELF) $(USER_BIN_DIR)/browser
+	cp $(USER_FPUTEST_ELF) $(USER_BIN_DIR)/fputest
 	cp $(USER_WM_ELF) $(USER_BIN_DIR)/wm
 	cp $(USER_TERM_ELF) $(USER_BIN_DIR)/term
 	cp $(USER_ABOUT_ELF) $(USER_BIN_DIR)/about
@@ -545,6 +552,9 @@ test-uefi: $(ISO)
 
 test-net: $(ISO)
 	QEMU=$(QEMU) scripts/run-net-test.sh $(ISO)
+
+test-fpu: $(ISO)
+	QEMU=$(QEMU) scripts/run-fpu-test.sh $(ISO)
 
 # Storage persistence and failure paths. Each target boots the live ISO with
 # a prepared data disk attached.

@@ -111,6 +111,7 @@ static struct process *process_alloc(int ppid, const char *path)
         p->ppid = ppid;
         p->state = PROC_READY;
         p->fdt = -1;
+        fpu_state_init(p->fpu);
         reset_memory_layout(p);
         copy_name(p, path);
         return p;
@@ -341,6 +342,7 @@ static void process_schedule(struct regs *frame)
             prev->state = PROC_READY;
         }
         prev->regs = *frame;
+        fpu_save(prev->fpu);
     }
 
     process_wake_sleepers();
@@ -378,6 +380,7 @@ static void process_schedule(struct regs *frame)
     }
 
     *frame = next->regs;
+    fpu_restore(next->fpu);
 }
 
 void process_init(void)
@@ -469,6 +472,8 @@ int process_run(const char *path)
     tss_set_rsp0(p->kstack_top);
     percpu_set_kernel_rsp(p->kstack_top);
     percpu_restore_user();
+    fpu_state_init(p->fpu);
+    fpu_restore(p->fpu);
     sched_run_first(&p->regs, p->kstack_top, p->pml4_phys);
 
     /* All processes are gone: sched_run_first() has returned. */
@@ -525,6 +530,7 @@ int process_fork(struct regs *frame)
     child->stack_limit = parent->stack_limit;
     child->regs = *frame;
     child->regs.rax = 0;
+    fpu_save(child->fpu); /* the child inherits the parent's vector state */
     child->state = PROC_READY;
     return child->pid;
 }
@@ -557,6 +563,7 @@ int process_exec(struct regs *frame, const char *path, int argc,
     }
 
     vmm_space_destroy(old_space);
+    fpu_state_init(p->fpu);
     *frame = p->regs;
     return 0;
 }

@@ -47,6 +47,7 @@ struct process {
     uint64_t stack_bottom;
     uint64_t stack_limit;
     struct regs regs;
+    unsigned char fpu[512] __attribute__((aligned(16)));
     char name[PROCESS_NAME_MAX];
 };
 
