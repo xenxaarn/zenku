@@ -17,6 +17,15 @@
 
 static struct ns_bitmap *g_target;
 static int g_cx0, g_cy0, g_cx1, g_cy1;
+static int g_hx0, g_hy0, g_hx1 = 1 << 30, g_hy1 = 1 << 30;
+
+void ns_plot_set_hard_clip(int x0, int y0, int x1, int y1)
+{
+    g_hx0 = x0;
+    g_hy0 = y0;
+    g_hx1 = x1;
+    g_hy1 = y1;
+}
 
 #define CELL_W 8
 
@@ -33,7 +42,7 @@ static void put(int x, int y, unsigned int px)
     if (x < 0 || y < 0 || x >= g_target->width || y >= g_target->height) {
         return;
     }
-    g_target->pixels[(size_t)y * (size_t)g_target->width + (size_t)x] = px;
+    g_target->pixels[(size_t)y * (size_t)bm_stride(g_target) + (size_t)x] = px;
 }
 
 static void fill_rect(int x0, int y0, int x1, int y1, unsigned int px)
@@ -54,7 +63,7 @@ static void fill_rect(int x0, int y0, int x1, int y1, unsigned int px)
         for (int x = x0; x < x1; x++) {
             if (x >= 0 && y >= 0 && x < g_target->width &&
                 y < g_target->height) {
-                g_target->pixels[(size_t)y * (size_t)g_target->width +
+                g_target->pixels[(size_t)y * (size_t)bm_stride(g_target) +
                                  (size_t)x] = px;
             }
         }
@@ -64,10 +73,10 @@ static void fill_rect(int x0, int y0, int x1, int y1, unsigned int px)
 static nserror ns_plot_clip(const struct redraw_context *ctx, const struct rect *clip)
 {
     (void)ctx;
-    g_cx0 = clip->x0;
-    g_cy0 = clip->y0;
-    g_cx1 = clip->x1;
-    g_cy1 = clip->y1;
+    g_cx0 = clip->x0 > g_hx0 ? clip->x0 : g_hx0;
+    g_cy0 = clip->y0 > g_hy0 ? clip->y0 : g_hy0;
+    g_cx1 = clip->x1 < g_hx1 ? clip->x1 : g_hx1;
+    g_cy1 = clip->y1 < g_hy1 ? clip->y1 : g_hy1;
     return NSERROR_OK;
 }
 
@@ -318,7 +327,7 @@ static nserror ns_plot_bitmap(const struct redraw_context *ctx,
         int sy = dy * src->height / height;
         for (int dx = 0; dx < width; dx++) {
             int sx = dx * src->width / width;
-            put(x + dx, y + dy, src->pixels[(size_t)sy * src->width + sx]);
+            put(x + dx, y + dy, src->pixels[(size_t)sy * bm_stride(src) + sx]);
         }
     }
     return NSERROR_OK;

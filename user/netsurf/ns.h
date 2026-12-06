@@ -12,14 +12,21 @@
 #include "netsurf/plotters.h"
 
 /* A 32-bit 0x00RRGGBB surface, used both as a NetSurf bitmap and as the
- * plotter's target. */
+ * plotter's target. When `pixels` points at a GUI window buffer the surface is
+ * the on-screen framebuffer (owner = false). */
 struct ns_bitmap {
     int width;
     int height;
     unsigned int *pixels;
+    int stride; /* pixels per row; 0 means width */
     bool opaque;
     bool owner; /* free pixels on destroy */
 };
+
+static inline int bm_stride(const struct ns_bitmap *bm)
+{
+    return bm->stride > 0 ? bm->stride : bm->width;
+}
 
 extern struct gui_bitmap_table *ns_bitmap_table;
 extern struct gui_layout_table *ns_layout_table;
@@ -43,7 +50,14 @@ int nsnet_fetch(const char *url, unsigned char **data, size_t *len, int *status,
 /* Register the http/https fetchers with NetSurf core (nsfetch.c). */
 nserror ns_fetch_register(void);
 
+/* Bind a surface to a GUI window's shared pixels so the plotter draws
+ * directly on screen. The surface is strided (width may differ from stride). */
+void ns_surface_bind(struct ns_bitmap *bm, unsigned int *pixels, int width,
+                     int height, int stride);
+
 /* The plotter used to render a page into a struct ns_bitmap. */
 extern const struct plotter_table ns_plotter;
 
+/* Hard clip rectangle (content area) that page redraws cannot escape. */
+void ns_plot_set_hard_clip(int x0, int y0, int x1, int y1);
 #endif /* ZENKU_NETSURF_NS_H */

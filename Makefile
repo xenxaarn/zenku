@@ -690,11 +690,11 @@ test-install: $(ISO) browser-pkg
 BROWSER_PKG_DIR := $(BUILD)/pkg
 BROWSER_PKG     := $(BROWSER_PKG_DIR)/browser
 
-browser-pkg: $(USER_BROWSER_ELF) | $(BUILD)/dirs
+browser-pkg: $(USER_NETSURF_ELF) | $(BUILD)/dirs
 	@mkdir -p $(BROWSER_PKG_DIR)
-	cp $(USER_BROWSER_ELF) $(BROWSER_PKG)
+	cp $(USER_NETSURF_ELF) $(BROWSER_PKG)
 	$(STRIP) --strip-debug $(BROWSER_PKG)
-	printf 'name=Browser\nexec=/data/pkg/browser\nwidth=820\nheight=600\nicon=browser\n' \
+	printf 'name=Browser\nexec=/data/pkg/browser\nwidth=820\nheight=620\nicon=browser\n' \
 		> $(BROWSER_PKG_DIR)/browser.app
 	@echo "browser package: $(BROWSER_PKG) ($$(stat -c%s $(BROWSER_PKG)) bytes)"
 

@@ -25,7 +25,13 @@ struct gui_window {
     int height;
     int scrollx;
     int scrolly;
+    int refs;
 };
+
+/* Client area the page lays out into (excludes the toolbar/status chrome). */
+extern void ns_window_size(int *w, int *h);
+/* Ask the main loop to repaint (an invalidate arrived). */
+extern void ns_window_dirty(void);
 
 #define NS_WIN_W 800
 #define NS_WIN_H 600
@@ -43,8 +49,8 @@ static struct gui_window *ns_window_create(struct browser_window *bw,
         return NULL;
     }
     g->bw = bw;
-    g->width = NS_WIN_W;
-    g->height = NS_WIN_H;
+    ns_window_size(&g->width, &g->height);
+    g->refs = 1;
     return g;
 }
 
@@ -57,6 +63,7 @@ static nserror ns_window_invalidate(struct gui_window *g, const struct rect *rec
 {
     (void)g;
     (void)rect;
+    ns_window_dirty();
     return NSERROR_OK;
 }
 
@@ -88,16 +95,22 @@ static nserror ns_window_event(struct gui_window *g, enum gui_window_event event
     return NSERROR_OK;
 }
 
+extern void ns_window_set_title_text(const char *title);
+
 static void ns_window_set_title(struct gui_window *g, const char *title)
 {
     (void)g;
-    (void)title;
+    ns_window_set_title_text(title);
 }
+
+extern void ns_window_set_url_text(const char *url);
 
 static nserror ns_window_set_url(struct gui_window *g, struct nsurl *url)
 {
     (void)g;
-    (void)url;
+    if (url) {
+        ns_window_set_url_text(nsurl_access(url));
+    }
     return NSERROR_OK;
 }
 
@@ -107,10 +120,12 @@ static void ns_window_set_icon(struct gui_window *g, struct hlcache_handle *icon
     (void)icon;
 }
 
+extern void ns_window_set_status_text(const char *text);
+
 static void ns_window_set_status(struct gui_window *g, const char *text)
 {
     (void)g;
-    (void)text;
+    ns_window_set_status_text(text);
 }
 
 static void ns_window_set_pointer(struct gui_window *g, enum gui_pointer_shape shape)

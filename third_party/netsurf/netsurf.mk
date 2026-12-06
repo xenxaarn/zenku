@@ -68,7 +68,7 @@ netsurf-core: $(NSC_OBJS) $(NSC_COMPAT_OBJS)
 # ---------------------------------------------------------------------------
 # NetSurf frontend (user/netsurf): the Zenku platform layer + main.
 # ---------------------------------------------------------------------------
-NS_FE_CFLAGS := -Iuser/netsurf -Iuser/net $(NSC_CFLAGS)
+NS_FE_CFLAGS := -Iuser/netsurf -Iuser/net -Iuser/libgui $(NSC_CFLAGS)
 NS_FE_SRCS   := $(wildcard user/netsurf/*.c)
 NS_FE_OBJS   := $(patsubst %.c,$(BUILD)/user/obj/%.o,$(NS_FE_SRCS))
 
@@ -79,14 +79,14 @@ $(BUILD)/user/obj/user/netsurf/%.o: user/netsurf/%.c | $(BUILD)/dirs
 $(USER_NETSURF_ELF): $(BUILD)/user/obj/user/crt0.o $(NS_FE_OBJS) \
                      $(USER_NET_OBJS) $(BEARSSL_OBJS) \
                      $(NSC_OBJS) $(NSC_COMPAT_OBJS) $(NS_OBJS) \
-                     $(BUILD)/user/obj/boot/uefi/font8x16.o \
+                     $(USER_GUI_OBJS) \
                      user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(NS_FE_OBJS) \
 		$(USER_NET_OBJS) $(BEARSSL_OBJS) \
 		$(NSC_OBJS) $(NSC_COMPAT_OBJS) $(NS_OBJS) \
-		$(BUILD)/user/obj/boot/uefi/font8x16.o $(USER_LIBC_OBJS)
+		$(USER_GUI_OBJS) $(USER_LIBC_OBJS)
 
 netsurf: $(USER_NETSURF_ELF)
 

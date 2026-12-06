@@ -75,7 +75,7 @@ static size_t ns_bitmap_get_rowstride(void *bitmap)
 {
     struct ns_bitmap *bm = (struct ns_bitmap *)bitmap;
 
-    return bm ? (size_t)bm->width * 4 : 0;
+    return bm ? (size_t)bm_stride(bm) * 4 : 0;
 }
 
 static int ns_bitmap_get_width(void *bitmap)
@@ -118,3 +118,14 @@ static struct gui_bitmap_table bitmap_table = {
 };
 
 struct gui_bitmap_table *ns_bitmap_table = &bitmap_table;
+
+void ns_surface_bind(struct ns_bitmap *bm, unsigned int *pixels, int width,
+                     int height, int stride)
+{
+    bm->width = width;
+    bm->height = height;
+    bm->pixels = pixels;
+    bm->stride = stride;
+    bm->opaque = true;
+    bm->owner = false;
+}
