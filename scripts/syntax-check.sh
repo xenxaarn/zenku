@@ -188,7 +188,7 @@ for file in "${C_FILES[@]}"; do
     esac
     if [ -n "$USER_CFLAGS" ]; then
         case "$file" in
-        user/coreutils/nstest.c|user/browser/domcss.c)
+        user/coreutils/nstest.c|user/browser/domcss.c|user/browser/layout.c|user/browser/browser.c)
             check_c user "$CC" "$USER_CFLAGS $NS_DOM_INC" "$file" ;;
         user/*|libc/*) check_c user "$CC" "$USER_CFLAGS" "$file" ;;
         esac

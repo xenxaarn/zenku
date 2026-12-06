@@ -81,6 +81,7 @@ USER_SYNC_ELF   := $(BUILD)/user/sync.elf
 USER_IPCTEST_ELF := $(BUILD)/user/ipctest.elf
 USER_PING_ELF    := $(BUILD)/user/ping.elf
 USER_WGET_ELF    := $(BUILD)/user/wget.elf
+USER_CURL_ELF    := $(BUILD)/user/curl.elf
 USER_TCPTEST_ELF := $(BUILD)/user/tcptest.elf
 USER_BROWSE_ELF := $(BUILD)/user/browse.elf
 USER_BROWSER_ELF := $(BUILD)/user/browser.elf
@@ -111,7 +112,7 @@ WALLPAPER       := $(BUILD)/default.wall
 ICON_PNGS       := assets/icons/terminal.png assets/icons/files.png \
                    assets/icons/edit.png assets/icons/calc.png \
                    assets/icons/settings.png assets/icons/about.png \
-                   assets/icons/browser.png assets/icons/menu.png
+                   assets/icons/menu.png assets/icons/browser.png
 ICONS           := $(BUILD)/zenku.icons
 
 STAGE3_OBJS := $(patsubst %.c,$(BUILD)/stage3/obj/%.o,$(STAGE3_CSRCS)) \
@@ -121,7 +122,7 @@ KERNEL_OBJS := $(patsubst %.c,$(BUILD)/kernel/obj/%.o,$(KERNEL_CSRCS)) \
 KERNEL_TEST_OBJS := $(patsubst %.c,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_CSRCS)) \
                     $(patsubst %.asm,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_ASMS))
 
-.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-mem test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi
+.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-mem test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi browser-pkg
 
 all: iso
 
@@ -452,6 +453,11 @@ $(USER_WGET_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/wget.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
 
+$(USER_CURL_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/curl.o $(USER_NET_OBJS) $(BEARSSL_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/curl.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
+
 $(USER_TCPTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/tcptest.o user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
@@ -462,10 +468,10 @@ $(USER_FPUTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreut
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/fputest.o $(USER_LIBC_OBJS)
 
-$(USER_NSTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(BUILD)/user/obj/user/browser/domcss.o $(NS_OBJS) user/user.ld $(USER_LIBC_OBJS)
+$(USER_NSTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(BUILD)/user/obj/user/browser/domcss.o $(BUILD)/user/obj/user/browser/layout.o $(NS_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
-		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(BUILD)/user/obj/user/browser/domcss.o $(NS_OBJS) $(USER_LIBC_OBJS)
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(BUILD)/user/obj/user/browser/domcss.o $(BUILD)/user/obj/user/browser/layout.o $(NS_OBJS) $(USER_LIBC_OBJS)
 
 $(BUILD)/user/obj/user/coreutils/nstest.o: user/coreutils/nstest.c | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
@@ -485,10 +491,18 @@ $(USER_BROWSE_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreuti
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/browse.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
 
-$(USER_BROWSER_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+$(USER_BROWSER_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/layout.o $(BUILD)/user/obj/user/browser/domcss.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(NS_OBJS) $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
-		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/layout.o $(BUILD)/user/obj/user/browser/domcss.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(NS_OBJS) $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(BUILD)/user/obj/user/browser/browser.o: user/browser/browser.c | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(NS_DOM_INC) -c -o $@ $<
+
+$(BUILD)/user/obj/user/browser/layout.o: user/browser/layout.c | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(NS_DOM_INC) -c -o $@ $<
 
 $(USER_WM_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/wm/wm.o $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
@@ -539,13 +553,14 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_HEAD_ELF) $(USER_CLEAR_ELF) $(USER_PWD_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
            $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
-           $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_TCPTEST_ELF) \
-           $(USER_BROWSE_ELF) $(USER_BROWSER_ELF) $(USER_FPUTEST_ELF) \
+           $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_CURL_ELF) $(USER_TCPTEST_ELF) \
+           $(USER_BROWSE_ELF) $(USER_FPUTEST_ELF) \
            $(USER_NSTEST_ELF) $(USER_MEMTEST_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
            $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
            $(USER_SETTINGS_ELF) \
            $(WALLPAPER) $(ICONS) scripts/mkrootfs.sh | $(BUILD)/dirs
+	@rm -rf $(USER_BIN_DIR)
 	@mkdir -p $(USER_BIN_DIR)
 	cp $(USER_ECHO_ELF) $(USER_BIN_DIR)/echo
 	cp $(USER_SH_ELF) $(USER_BIN_DIR)/sh
@@ -567,9 +582,9 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_IPCTEST_ELF) $(USER_BIN_DIR)/ipctest
 	cp $(USER_PING_ELF) $(USER_BIN_DIR)/ping
 	cp $(USER_WGET_ELF) $(USER_BIN_DIR)/wget
+	cp $(USER_CURL_ELF) $(USER_BIN_DIR)/curl
 	cp $(USER_TCPTEST_ELF) $(USER_BIN_DIR)/tcptest
 	cp $(USER_BROWSE_ELF) $(USER_BIN_DIR)/browse
-	cp $(USER_BROWSER_ELF) $(USER_BIN_DIR)/browser
 	cp $(USER_FPUTEST_ELF) $(USER_BIN_DIR)/fputest
 	cp $(USER_NSTEST_ELF) $(USER_BIN_DIR)/nstest
 	cp $(USER_MEMTEST_ELF) $(USER_BIN_DIR)/memtest
@@ -647,6 +662,22 @@ test-netsurf: $(ISO)
 
 test-mem: $(ISO)
 	QEMU=$(QEMU) scripts/run-mem-test.sh $(ISO)
+
+# ---------------------------------------------------------------------------
+# Browser package. The browser is NOT part of the ISO: `install-browser`
+# downloads this package into /data at runtime and pins it to the dock, so the
+# image stays small.
+# ---------------------------------------------------------------------------
+BROWSER_PKG_DIR := $(BUILD)/pkg
+BROWSER_PKG     := $(BROWSER_PKG_DIR)/browser
+
+browser-pkg: $(USER_BROWSER_ELF) | $(BUILD)/dirs
+	@mkdir -p $(BROWSER_PKG_DIR)
+	cp $(USER_BROWSER_ELF) $(BROWSER_PKG)
+	$(STRIP) --strip-debug $(BROWSER_PKG)
+	printf 'name=Browser\nexec=/data/pkg/browser\nwidth=820\nheight=600\nicon=browser\n' \
+		> $(BROWSER_PKG_DIR)/browser.app
+	@echo "browser package: $(BROWSER_PKG) ($$(stat -c%s $(BROWSER_PKG)) bytes)"
 
 # Storage persistence and failure paths. Each target boots the live ISO with
 # a prepared data disk attached.

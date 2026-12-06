@@ -2,6 +2,7 @@
 #include <font8x16.h>
 #include <gui.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <types.h>
 #include <zenku.h>
@@ -71,30 +72,40 @@ static const struct theme g_themes[2] = {
 };
 
 struct wm_app {
-    const char *title;
-    const char *path;
+    char title[48];
+    char path[256];
     int w;
     int h;
+    int icon;
 };
 
-static const struct wm_app g_apps[] = {
-    { "Terminal",    "/bin/term",     760, 460 },
-    { "Files",       "/bin/files",    660, 470 },
-    { "Text Editor", "/bin/edit",     720, 500 },
-    { "Calculator",  "/bin/calc",     340, 440 },
-    { "Settings",    "/bin/settings", 560, 440 },
-    { "About Zenku", "/bin/about",    520, 360 },
-    { "Browser",     "/bin/browser",  820, 600 },
-};
+#define WM_MAX_APPS 16
+static struct wm_app g_apps[WM_MAX_APPS];
+static int g_app_count;
 
-#define APP_COUNT ((int)(sizeof(g_apps) / sizeof(g_apps[0])))
+/* Icon pack indices (see ICON_PNGS in the Makefile). */
+#define ICON_MENU 6
+
 /* Launcher is a grid of app icons; the last cell toggles the theme. */
 #define MENU_COLS  3
 #define MENU_CELL  46
 #define MENU_PAD   8
-#define MENU_ITEMS (APP_COUNT + 1)
-#define MENU_ROWS  ((MENU_ITEMS + MENU_COLS - 1) / MENU_COLS)
-#define MENU_ICON  APP_COUNT   /* "view-app-grid" icon in the pack */
+#define MENU_ICON  ICON_MENU   /* "view-app-grid" icon in the pack */
+
+static void app_add(const char *title, const char *path, int w, int h, int icon)
+{
+    struct wm_app *a;
+
+    if (g_app_count >= WM_MAX_APPS) {
+        return;
+    }
+    a = &g_apps[g_app_count++];
+    snprintf(a->title, sizeof(a->title), "%s", title);
+    snprintf(a->path, sizeof(a->path), "%s", path);
+    a->w = w;
+    a->h = h;
+    a->icon = icon;
+}
 
 struct screen {
     struct zenku_fb_info info;
@@ -567,6 +578,111 @@ static void load_icons(void)
     sys_close(fd);
 }
 
+/*
+ * Installed apps. Each /data/apps.d/<name>.app is a text file of key=value
+ * lines (name, exec, width, height, icon). `install-browser` writes one so
+ * the browser appears in the dock without being part of the read-only image.
+ */
+static int icon_for_name(const char *name)
+{
+    if (strcmp(name, "browser") == 0) {
+        return 7; /* browser.png in the icon pack */
+    }
+    return ICON_MENU;
+}
+
+static void parse_app_file(const char *path)
+{
+    int fd = (int)sys_open(path, O_RDONLY);
+    char buf[512];
+    long n;
+    char title[48] = "";
+    char exec[256] = "";
+    int w = 800;
+    int h = 600;
+    int icon = ICON_MENU;
+
+    if (fd < 0) {
+        return;
+    }
+    n = sys_read(fd, buf, sizeof(buf) - 1);
+    sys_close(fd);
+    if (n <= 0) {
+        return;
+    }
+    buf[n] = '\0';
+
+    for (char *line = buf; line && *line; ) {
+        char *nl = strchr(line, '\n');
+        char *eq;
+
+        if (nl) {
+            *nl = '\0';
+        }
+        eq = strchr(line, '=');
+        if (eq) {
+            *eq = '\0';
+            {
+                const char *k = line;
+                const char *v = eq + 1;
+
+                if (strcmp(k, "name") == 0) {
+                    snprintf(title, sizeof(title), "%s", v);
+                } else if (strcmp(k, "exec") == 0) {
+                    snprintf(exec, sizeof(exec), "%s", v);
+                } else if (strcmp(k, "width") == 0) {
+                    w = atoi(v);
+                } else if (strcmp(k, "height") == 0) {
+                    h = atoi(v);
+                } else if (strcmp(k, "icon") == 0) {
+                    icon = icon_for_name(v);
+                }
+            }
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+
+    if (title[0] && exec[0]) {
+        app_add(title, exec, w, h, icon);
+    }
+}
+
+static void load_installed_apps(void)
+{
+    struct zenku_dirent de;
+
+    for (unsigned i = 0;; i++) {
+        char path[300];
+        size_t len;
+
+        if (sys_readdir("/data/apps.d", i, &de) != 0) {
+            break;
+        }
+        if (de.name_len == 0 || strcmp(de.name, ".") == 0 ||
+            strcmp(de.name, "..") == 0) {
+            continue;
+        }
+        len = strlen(de.name);
+        if (len < 4 || strcmp(de.name + len - 4, ".app") != 0) {
+            continue;
+        }
+        snprintf(path, sizeof(path), "/data/apps.d/%s", de.name);
+        parse_app_file(path);
+    }
+}
+
+static void apps_init(void)
+{
+    g_app_count = 0;
+    app_add("Terminal", "/bin/term", 760, 460, 0);
+    app_add("Files", "/bin/files", 660, 470, 1);
+    app_add("Text Editor", "/bin/edit", 720, 500, 2);
+    app_add("Calculator", "/bin/calc", 340, 440, 3);
+    app_add("Settings", "/bin/settings", 560, 440, 4);
+    app_add("About Zenku", "/bin/about", 520, 360, 5);
+    load_installed_apps();
+}
+
 /* Blend RGBA icon `index` onto the framebuffer at (x, y). */
 static void draw_icon(int index, int x, int y)
 {
@@ -1013,15 +1129,15 @@ static void draw_panel(void)
 
     /* pinned apps: launch or focus, highlighted while open */
     x = 10 + DOCK_SLOT;
-    for (int i = 0; i < APP_COUNT; i++) {
+    for (int i = 0; i < g_app_count; i++) {
         int slot = app_slot(i);
         int open = slot >= 0;
         int focused = open && g_windows[slot].focused;
 
         fill(x, py + 8, DOCK_SLOT - 4, 28,
              focused ? t->title_active : (open ? t->panel_alt : t->panel));
-        if (g_icons_ready && i < g_icon_count) {
-            draw_icon(i, x + 4, py + 10);
+        if (g_icons_ready && g_apps[i].icon < g_icon_count) {
+            draw_icon(g_apps[i].icon, x + 4, py + 10);
         } else {
             fill(x + 8, py + 14, 14, 14, t->accent_soft);
         }
@@ -1076,7 +1192,7 @@ static int menu_build(int *out)
 {
     int n = 0;
 
-    for (int i = 0; i < APP_COUNT; i++) {
+    for (int i = 0; i < g_app_count; i++) {
         if (title_has(g_apps[i].title, g_menu_query)) {
             out[n++] = i;
         }
@@ -1099,7 +1215,7 @@ static void menu_geometry(int count, int *mx, int *my, int *mw, int *mh)
 static void draw_menu(void)
 {
     const struct theme *t = theme();
-    int items[APP_COUNT];
+    int items[WM_MAX_APPS];
     int count;
     int mx;
     int my;
@@ -1135,8 +1251,8 @@ static void draw_menu(void)
         int cy = my + MENU_HEADER + MENU_PAD + row * MENU_CELL;
 
         if (i < count) {
-            if (g_icons_ready && items[i] < g_icon_count) {
-                draw_icon(items[i], cx + (MENU_CELL - 24) / 2,
+            if (g_icons_ready && g_apps[items[i]].icon < g_icon_count) {
+                draw_icon(g_apps[items[i]].icon, cx + (MENU_CELL - 24) / 2,
                           cy + (MENU_CELL - 24) / 2);
             } else {
                 fill(cx + 16, cy + 16, 14, 14, t->accent_soft);
@@ -1838,7 +1954,7 @@ static void apply_theme(int theme)
 
 static void menu_click(int mx, int my)
 {
-    int items[APP_COUNT];
+    int items[WM_MAX_APPS];
     int count = menu_build(items);
     int mx0;
     int my0;
@@ -1897,7 +2013,7 @@ static void panel_click(int mx, int my)
     {
         int x = 10 + DOCK_SLOT;
 
-        for (int i = 0; i < APP_COUNT; i++) {
+        for (int i = 0; i < g_app_count; i++) {
             if (mx >= x && mx < x + DOCK_SLOT - 4) {
                 int slot = app_slot(i);
 
@@ -2404,7 +2520,7 @@ static void key_event(unsigned int scancode)
                 g_menu_query[--g_menu_qlen] = '\0';
             }
         } else if (ch == '\n') {
-            int items[APP_COUNT];
+            int items[WM_MAX_APPS];
             int count = menu_build(items);
 
             g_menu_open = false;
@@ -2552,6 +2668,7 @@ int main(long argc, char **argv)
     g_cursor_y = (int)g_scr.info.height / 2;
     load_wallpaper();
     load_icons();
+    apps_init();
     load_theme();
     repaint();
     present();

@@ -8,6 +8,16 @@ static int is_space(char c)
            c == '\f';
 }
 
+static size_t slen(const char *s)
+{
+    size_t n = 0;
+
+    while (s[n]) {
+        n++;
+    }
+    return n;
+}
+
 static void print_num(unsigned long value)
 {
     char buf[24];
@@ -22,26 +32,21 @@ static void print_num(unsigned long value)
     }
 }
 
-int main(long argc, char **argv)
+static int count_fd(int fd, unsigned long *lines, unsigned long *words,
+                    unsigned long *bytes)
 {
     char buf[BUF_SIZE];
-    unsigned long lines = 0;
-    unsigned long words = 0;
-    unsigned long bytes = 0;
     int in_word = 0;
 
-    (void)argc;
-    (void)argv;
-
     for (;;) {
-        long n = sys_read(0, buf, sizeof(buf));
+        long n = sys_read(fd, buf, sizeof(buf));
 
         if (n == -11) { /* EAGAIN: empty pipe or terminal */
             sys_yield();
             continue;
         }
         if (n < 0) {
-            break;
+            return -1;
         }
         if (n == 0) {
             break;
@@ -49,24 +54,77 @@ int main(long argc, char **argv)
         for (long i = 0; i < n; i++) {
             char c = buf[i];
 
-            bytes++;
+            (*bytes)++;
             if (c == '\n') {
-                lines++;
+                (*lines)++;
             }
             if (is_space(c)) {
                 in_word = 0;
             } else if (!in_word) {
                 in_word = 1;
-                words++;
+                (*words)++;
             }
         }
     }
+    return 0;
+}
 
+static void report(unsigned long lines, unsigned long words, unsigned long bytes,
+                   const char *name)
+{
     print_num(lines);
     sys_write(1, " ", 1);
     print_num(words);
     sys_write(1, " ", 1);
     print_num(bytes);
+    if (name) {
+        sys_write(1, " ", 1);
+        sys_write(1, name, slen(name));
+    }
     sys_write(1, "\n", 1);
-    return 0;
+}
+
+int main(long argc, char **argv)
+{
+    if (argc < 2) {
+        unsigned long lines = 0;
+        unsigned long words = 0;
+        unsigned long bytes = 0;
+
+        count_fd(0, &lines, &words, &bytes);
+        report(lines, words, bytes, 0);
+        return 0;
+    }
+
+    {
+        unsigned long total_lines = 0;
+        unsigned long total_words = 0;
+        unsigned long total_bytes = 0;
+        int rc = 0;
+
+        for (long i = 1; i < argc; i++) {
+            int fd = (int)sys_open(argv[i], O_RDONLY);
+            unsigned long lines = 0;
+            unsigned long words = 0;
+            unsigned long bytes = 0;
+
+            if (fd < 0) {
+                sys_write(1, "wc: cannot open ", 16);
+                sys_write(1, argv[i], slen(argv[i]));
+                sys_write(1, "\n", 1);
+                rc = 1;
+                continue;
+            }
+            count_fd(fd, &lines, &words, &bytes);
+            sys_close(fd);
+            report(lines, words, bytes, argv[i]);
+            total_lines += lines;
+            total_words += words;
+            total_bytes += bytes;
+        }
+        if (argc > 2) {
+            report(total_lines, total_words, total_bytes, "total");
+        }
+        return rc;
+    }
 }

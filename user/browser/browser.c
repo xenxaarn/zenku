@@ -1,138 +1,93 @@
+#include <dom/dom.h>
+#include <dom/bindings/hubbub/parser.h>
 #include <gui.h>
 #include <stdio.h>
 #include <string.h>
 #include <zenku.h>
 
+#include "domcss.h"
 #include "fetch.h"
-#include "htmltext.h"
+#include "layout.h"
 
 /*
- * A graphical browser window for the Zenku desktop.
+ * The Zenku graphical browser.
  *
- * It fetches a page over HTTP/HTTPS, renders it to wrapped text, and shows it
- * in a compositor window with a toolbar and a scrollbar. Keys:
+ * Pipeline: fetch the URL (HTTP/HTTPS), parse it with the Hubbub HTML5 parser
+ * into a libdom tree, gather the document's CSS, run the libcss cascade and
+ * block/inline layout, then paint the resulting display list into a
+ * compositor window.
  *
- *   o          edit the URL (Enter loads, Esc cancels)
- *   r          reload
- *   1..9       follow that numbered link
- *   space / b  scroll down / up a page
- *   j / k      scroll down / up a line
- *   g / G      top / bottom
- *   q / Esc    close
- *
- * Rendering and fetching are shared with the terminal `browse` command; this
- * is the desktop face of the same engine.
+ * Keys: o open a URL, r reload, space/b and j/k scroll, g/G top/bottom,
+ * q/Esc close.
  */
 
-#define WIN_W        820
-#define WIN_H        600
-#define BUF_W        1000
-#define BUF_H        780
-#define PAD          8
-#define LINE_H       16
-#define CHAR_W       8
-#define TOOLBAR_H    30
-#define STATUS_H     20
+#define WIN_W      820
+#define WIN_H      600
+#define BUF_W      1000
+#define BUF_H      780
+#define PAD        8
+#define LINE_H     16
+#define TOOLBAR_H  28
+#define STATUS_H   20
 
-#define RAW_MAX      (256 * 1024)
-#define ARENA_MAX    (384 * 1024)
-#define MAX_LINES    8192
-
-struct render_line {
-    unsigned int off;
-    unsigned short len;
-    unsigned char style;
-};
+#define RAW_MAX    (512 * 1024)
 
 static struct gui_window g_win;
-static struct htmltext *g_html;
-
-static char g_raw[RAW_MAX];
-static int g_raw_len;
-
-static char g_arena[ARENA_MAX];
-static int g_arena_len;
-static struct render_line g_lines[MAX_LINES];
-static int g_line_count;
-static int g_scroll;
-
 static char g_url[512];
 static char g_input[512];
 static int g_input_len;
 static int g_editing;
-static char g_status[128];
+static char g_status[160];
+static int g_scroll;
 
-static void store_line(void *ctx, const char *line, int len, int style)
-{
-    int off;
+static dom_hubbub_parser *g_parser;
+static dom_document *g_doc;
+static domcss *g_css;
+static struct layout *g_layout;
 
-    (void)ctx;
-    if (g_line_count >= MAX_LINES) {
-        return;
-    }
-    if (len < 0) {
-        len = 0;
-    }
-    if (g_arena_len + len + 1 > ARENA_MAX) {
-        return;
-    }
-    off = g_arena_len;
-    memcpy(g_arena + off, line, (size_t)len);
-    g_arena[off + len] = '\0';
-    g_arena_len += len + 1;
-
-    g_lines[g_line_count].off = (unsigned int)off;
-    g_lines[g_line_count].len = (unsigned short)len;
-    g_lines[g_line_count].style = (unsigned char)style;
-    g_line_count++;
-}
+static char g_raw[RAW_MAX];
+static int g_raw_len;
 
 static int body_cols(void)
 {
     int w = g_win.width - PAD * 2 - 8;
 
-    if (w < 16 * CHAR_W) {
-        w = 16 * CHAR_W;
+    if (w < 16 * 8) {
+        w = 16 * 8;
     }
-    return w / CHAR_W;
+    return w;
 }
 
-static int body_rows(void)
+static void set_status(const char *s)
 {
-    int h = g_win.height - TOOLBAR_H - STATUS_H - PAD;
+    strncpy(g_status, s, sizeof(g_status) - 1);
+    g_status[sizeof(g_status) - 1] = '\0';
+}
 
-    if (h < LINE_H) {
-        h = LINE_H;
-    }
-    return h / LINE_H;
+static int content_h(void)
+{
+    return g_win.height - TOOLBAR_H - STATUS_H;
 }
 
 static int max_scroll(void)
 {
-    int m = g_line_count - body_rows();
+    int m;
 
+    if (!g_layout) {
+        return 0;
+    }
+    m = layout_height(g_layout) - content_h();
     return m > 0 ? m : 0;
 }
 
-static void rerender(void)
-{
-    g_arena_len = 0;
-    g_line_count = 0;
-    htmltext_reset(g_html, body_cols());
-    if (g_raw_len > 0) {
-        htmltext_feed(g_html, g_raw, g_raw_len);
-    }
-    htmltext_finish(g_html);
-    if (g_scroll > max_scroll()) {
-        g_scroll = max_scroll();
-    }
-}
+/* ---- paint ------------------------------------------------------------- */
 
 static void paint(void)
 {
     struct gui_palette p;
-    int rows = body_rows();
     int i;
+    int top = TOOLBAR_H;
+    int rows_h = content_h();
 
     gui_palette(g_win.theme, &p);
     gui_clear(&g_win, p.bg);
@@ -149,35 +104,55 @@ static void paint(void)
         gui_text(&g_win, PAD, (TOOLBAR_H - 16) / 2, g_url, p.text);
     }
 
-    /* body */
-    for (i = 0; i < rows; i++) {
-        int li = g_scroll + i;
-        struct render_line *rl;
-        unsigned int color;
+    /* page background */
+    gui_fill(&g_win, 0, top, g_win.width, rows_h, 0xffffff);
 
-        if (li >= g_line_count) {
-            break;
+    /* display list, scrolled and clipped to the content area */
+    if (g_layout) {
+        for (i = 0; i < layout_count(g_layout); i++) {
+            const struct drawop *op = layout_op(g_layout, i);
+            int y = op->y - g_scroll + top;
+
+            if (op->kind == DRAW_RECT) {
+                int y0 = y;
+                int y1 = y + op->h;
+                int cy0 = y0 < top ? top : y0;
+                int cy1 = y1 > top + rows_h ? top + rows_h : y1;
+
+                if (cy1 > cy0 && op->w > 0) {
+                    gui_fill(&g_win, op->x, cy0, op->w, cy1 - cy0, op->color);
+                }
+            } else {
+                if (y + LINE_H < top || y > top + rows_h) {
+                    continue;
+                }
+                if (op->underline) {
+                    gui_fill(&g_win, op->x, y + LINE_H - 3, op->w, 1,
+                             op->color);
+                }
+                gui_text_n(&g_win, op->x, y, op->text, (int)strlen(op->text),
+                           op->color);
+                if (op->bold) {
+                    gui_text_n(&g_win, op->x + 1, y, op->text,
+                               (int)strlen(op->text), op->color);
+                }
+            }
         }
-        rl = &g_lines[li];
-        color = rl->style == HTML_STYLE_HEADING ? p.accent : p.text;
-        gui_text_n(&g_win, PAD, TOOLBAR_H + PAD + i * LINE_H,
-                   g_arena + rl->off, rl->len, color);
     }
 
     /* scrollbar */
-    if (g_line_count > rows) {
-        int track_h = rows * LINE_H;
-        int thumb_h = track_h * rows / g_line_count;
+    if (g_layout && layout_height(g_layout) > rows_h) {
+        int thumb_h = rows_h * rows_h / layout_height(g_layout);
         int thumb_y = max_scroll() > 0
-                          ? track_h * g_scroll / g_line_count
+                          ? rows_h * g_scroll / layout_height(g_layout)
                           : 0;
         int x = g_win.width - 6;
 
         if (thumb_h < 16) {
             thumb_h = 16;
         }
-        gui_fill(&g_win, x, TOOLBAR_H + PAD, 4, track_h, p.panel_alt);
-        gui_fill(&g_win, x, TOOLBAR_H + PAD + thumb_y, 4, thumb_h, p.dim);
+        gui_fill(&g_win, x, top, 4, rows_h, p.panel_alt);
+        gui_fill(&g_win, x, top + thumb_y, 4, thumb_h, p.dim);
     }
 
     /* status bar */
@@ -188,10 +163,59 @@ static void paint(void)
     gui_commit(&g_win);
 }
 
-static void set_status(const char *s)
+/* ---- document ---------------------------------------------------------- */
+
+static void collect_styles(dom_node *node, domcss *css)
 {
-    strncpy(g_status, s, sizeof(g_status) - 1);
-    g_status[sizeof(g_status) - 1] = '\0';
+    dom_node *child = NULL;
+
+    dom_node_get_first_child(node, &child);
+    while (child) {
+        dom_node_type t = DOM_NODE_TYPE_COUNT;
+        dom_node *next = NULL;
+
+        dom_node_get_node_type(child, &t);
+        if (t == DOM_ELEMENT_NODE) {
+            dom_string *name = NULL;
+
+            dom_node_get_local_name(child, &name);
+            if (name && dom_string_length(name) == 5 &&
+                memcmp(dom_string_data(name), "style", 5) == 0) {
+                dom_string *text = NULL;
+
+                dom_node_get_text_content(child, &text);
+                if (text) {
+                    domcss_add_sheet(css, dom_string_data(text),
+                                     dom_string_length(text), g_url);
+                    dom_string_unref(text);
+                }
+            }
+            if (name) {
+                dom_string_unref(name);
+            }
+            collect_styles(child, css);
+        }
+        dom_node_get_next_sibling(child, &next);
+        dom_node_unref(child);
+        child = next;
+    }
+}
+
+static void free_page(void)
+{
+    if (g_layout) {
+        layout_free(g_layout);
+        g_layout = NULL;
+    }
+    if (g_css) {
+        domcss_destroy(g_css);
+        g_css = NULL;
+    }
+    if (g_parser) {
+        dom_hubbub_parser_destroy(g_parser);
+        g_parser = NULL;
+        g_doc = NULL;
+    }
 }
 
 static void navigate(const char *url)
@@ -199,7 +223,8 @@ static void navigate(const char *url)
     struct fetch *f;
     char buf[4096];
     long n;
-    int status;
+    int status = 0;
+    char st[200];
 
     strncpy(g_url, url, sizeof(g_url) - 1);
     g_url[sizeof(g_url) - 1] = '\0';
@@ -209,11 +234,11 @@ static void navigate(const char *url)
 
     g_raw_len = 0;
     g_scroll = 0;
+    free_page();
 
     f = fetch_open(g_url);
     if (!f) {
         set_status("Could not open the URL");
-        rerender();
         paint();
         return;
     }
@@ -232,31 +257,61 @@ static void navigate(const char *url)
     }
     status = fetch_status(f);
     fetch_close(f);
+    printf("browser: fetched %d bytes, HTTP %d\n", g_raw_len, status);
 
-    rerender();
+    /* Parse HTML. */
     {
-        char st[128];
+        dom_hubbub_parser_params params;
 
-        snprintf(st, sizeof(st), "HTTP %d  -  %d lines  -  o: open  r: reload",
-                 status, g_line_count);
-        set_status(st);
+        memset(&params, 0, sizeof(params));
+        params.enc = "UTF-8";
+        params.fix_enc = true;
+        if (dom_hubbub_parser_create(&params, &g_parser, &g_doc) !=
+            DOM_HUBBUB_OK) {
+            set_status("Could not parse the page");
+            paint();
+            return;
+        }
+        dom_hubbub_parser_parse_chunk(g_parser, (const uint8_t *)g_raw,
+                                      (size_t)g_raw_len);
+        dom_hubbub_parser_completed(g_parser);
     }
-    paint();
-}
 
-static void follow_link(int index)
-{
-    const char *href;
-    char abs[1024];
-
-    if (index < 1 || index > htmltext_link_count(g_html)) {
-        set_status("No such link");
+    /* Cascade + layout. */
+    g_css = domcss_create(body_cols(), g_win.height);
+    if (!g_css) {
+        set_status("Out of memory");
         paint();
         return;
     }
-    href = htmltext_link(g_html, index - 1);
-    fetch_resolve(g_url, href, abs, sizeof(abs));
-    navigate(abs);
+    collect_styles((dom_node *)g_doc, g_css);
+
+    g_layout = layout_new(body_cols(), g_win.height);
+    if (!g_layout) {
+        set_status("Out of memory");
+        paint();
+        return;
+    }
+    layout_document(g_layout, g_doc, g_css);
+    printf("browser: laid out %d x %d, %d ops\n", layout_width(g_layout),
+           layout_height(g_layout), layout_count(g_layout));
+
+    snprintf(st, sizeof(st), "HTTP %d  -  %d x %d  -  o: open  r: reload",
+             status, layout_width(g_layout), layout_height(g_layout));
+    set_status(st);
+    paint();
+}
+
+static void scroll_by(int dy)
+{
+    g_scroll += dy;
+    if (g_scroll < 0) {
+        g_scroll = 0;
+    }
+    if (g_scroll > max_scroll()) {
+        g_scroll = max_scroll();
+    }
+    paint();
 }
 
 static void on_key(unsigned int code)
@@ -289,6 +344,7 @@ static void on_key(unsigned int code)
     }
 
     if (c == 'q' || c == 27) {
+        free_page();
         gui_destroy(&g_win);
         sys_exit(0);
     }
@@ -304,54 +360,34 @@ static void on_key(unsigned int code)
         navigate(g_url);
         return;
     }
-    if (c >= '1' && c <= '9') {
-        follow_link(c - '0');
-        return;
-    }
-    if (c == ' ' || c == 'b' || c == 'j' || c == 'k' || c == 'g' || c == 'G') {
-        int rows = body_rows();
-
-        if (c == ' ') {
-            g_scroll += rows - 1;
-        } else if (c == 'b') {
-            g_scroll -= rows - 1;
-        } else if (c == 'j') {
-            g_scroll += 1;
-        } else if (c == 'k') {
-            g_scroll -= 1;
-        } else if (c == 'g') {
-            g_scroll = 0;
-        } else {
-            g_scroll = max_scroll();
-        }
-        if (g_scroll < 0) {
-            g_scroll = 0;
-        }
-        if (g_scroll > max_scroll()) {
-            g_scroll = max_scroll();
-        }
+    if (c == ' ') {
+        scroll_by(content_h() - LINE_H);
+    } else if (c == 'b') {
+        scroll_by(-(content_h() - LINE_H));
+    } else if (c == 'j') {
+        scroll_by(LINE_H);
+    } else if (c == 'k') {
+        scroll_by(-LINE_H);
+    } else if (c == 'g') {
+        g_scroll = 0;
         paint();
-        return;
+    } else if (c == 'G') {
+        g_scroll = max_scroll();
+        paint();
     }
 }
 
 int main(long argc, char **argv)
 {
     const char *start = argc > 1 ? argv[1] : "https://example.com/";
-    int last_cols = 0;
 
     if (gui_connect(&g_win, BUF_W, BUF_H, WIN_W, WIN_H, 0, "Browser") != 0) {
-        return 1;
-    }
-    g_html = htmltext_new(body_cols(), store_line, NULL);
-    if (!g_html) {
-        gui_destroy(&g_win);
+        printf("browser: gui_connect failed\n");
         return 1;
     }
 
     set_status("Starting...");
     navigate(start);
-    last_cols = body_cols();
 
     for (;;) {
         struct zenku_win_event ev;
@@ -368,10 +404,6 @@ int main(long argc, char **argv)
             if (ev.value > 0) {
                 g_win.height = ev.value;
             }
-            if (body_cols() != last_cols) {
-                last_cols = body_cols();
-                rerender();
-            }
             paint();
         } else if (ev.type == ZENKU_WIN_EV_THEME) {
             g_win.theme = ev.value;
@@ -381,6 +413,7 @@ int main(long argc, char **argv)
         }
     }
 
+    free_page();
     gui_destroy(&g_win);
     return 0;
 }

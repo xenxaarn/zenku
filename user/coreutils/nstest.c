@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "domcss.h"
+#include "layout.h"
 
 /*
  * Smoke test for the vendored NetSurf support libraries. It feeds a small
@@ -14,7 +15,8 @@
 
 static const char page[] =
     "<!DOCTYPE html><html><head><title>Hi</title></head>"
-    "<body><p id=\"x\">hello</p><div>world</div></body></html>";
+    "<body><h1>Title</h1><p id=\"x\">hello</p><div>world</div>"
+    "<ul><li>one</li><li>two</li></ul></body></html>";
 
 int main(long argc, char **argv)
 {
@@ -97,6 +99,27 @@ int main(long argc, char **argv)
         }
         if (id) {
             dom_string_unref(id);
+        }
+    }
+
+    /* Layout: a block-level paragraph and div should stack vertically. */
+    {
+        domcss *lc = domcss_create(800, 600);
+        struct layout *lay = layout_new(800, 600);
+
+        if (lc && lay) {
+            const char *css = "p{color:#ff0000} div{margin:10px}";
+
+            domcss_add_sheet(lc, css, strlen(css), "t.css");
+            layout_document(lay, doc, lc);
+            printf("nstest: layout %d x %d, %d ops\n", layout_width(lay),
+                   layout_height(lay), layout_count(lay));
+        }
+        if (lay) {
+            layout_free(lay);
+        }
+        if (lc) {
+            domcss_destroy(lc);
         }
     }
 
