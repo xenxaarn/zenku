@@ -98,6 +98,8 @@ USER_EDIT_ELF   := $(BUILD)/user/edit.elf
 USER_CALC_ELF   := $(BUILD)/user/calc.elf
 USER_SETTINGS_ELF := $(BUILD)/user/settings.elf
 USER_BIN_DIR    := $(BUILD)/user/bin
+BROWSER_PKG_DIR := $(BUILD)/pkg
+BROWSER_PKG     := $(BROWSER_PKG_DIR)/browser
 
 USER_LIBC_SRCS  := libc/src/string.c libc/src/stdlib.c libc/src/stdio.c \
                    libc/src/unistd.c libc/src/ctype.c libc/src/errno.c \
@@ -690,16 +692,15 @@ test-install: $(ISO) browser-pkg
 # argument it downloads instead. The package is only in the root filesystem as
 # a file — the desktop does not run it from there.
 # ---------------------------------------------------------------------------
-BROWSER_PKG_DIR := $(BUILD)/pkg
-BROWSER_PKG     := $(BROWSER_PKG_DIR)/browser
-
-browser-pkg: $(USER_NETSURF_FB_ELF) | $(BUILD)/dirs
+$(BROWSER_PKG): $(USER_NETSURF_FB_ELF) | $(BUILD)/dirs
 	@mkdir -p $(BROWSER_PKG_DIR)
 	cp $(USER_NETSURF_FB_ELF) $(BROWSER_PKG)
 	$(STRIP) --strip-debug $(BROWSER_PKG)
 	printf 'name=Browser\nexec=/data/pkg/browser\nwidth=820\nheight=620\nicon=browser\n' \
 		> $(BROWSER_PKG_DIR)/browser.app
 	@echo "browser package: $(BROWSER_PKG) ($$(stat -c%s $(BROWSER_PKG)) bytes)"
+
+browser-pkg: $(BROWSER_PKG)
 
 # The browser itself (NetSurf's own fbtk GUI).
 browser: $(USER_NETSURF_FB_ELF)
