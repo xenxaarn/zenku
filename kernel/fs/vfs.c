@@ -227,6 +227,19 @@ bool vfs_ready(void)
     return g_ready;
 }
 
+bool vfs_has_data(void)
+{
+    if (!g_ready) {
+        return false;
+    }
+    for (int i = 0; i < VFS_MAX_MOUNTS; i++) {
+        if (g_mounts[i].used && strcmp(g_mounts[i].path, "/data") == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int vfs_mount_data(struct ext2_fs *fs, bool writable)
 {
     int slot = -1;

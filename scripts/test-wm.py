@@ -316,10 +316,6 @@ def main():
     vm.out = args.out
     try:
         vm.start()
-        if not vm.wait_serial("init: exiting with status 0", args.timeout):
-            vm.check("boot reaches the shell", False)
-            return 1
-        vm.send_line("wm")
         if not vm.wait_serial("wm: desktop running", 60):
             vm.check("wm starts", False)
             return 1
@@ -382,7 +378,7 @@ def main():
         serial = vm.serial.decode("latin-1")
         vm.check("compositor is still alive", "wm: exiting" not in serial)
         vm.check("no page faults after startup",
-                 "page fault" not in serial.split("init: exiting")[-1])
+                 "page fault" not in serial.split("wm: desktop running")[-1])
     except Exception:
         vm.pump(0.5)
         print("\n=== unexpected error; serial tail ===")

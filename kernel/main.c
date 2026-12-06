@@ -338,19 +338,27 @@ void kmain(struct boot_info *bi)
 
     if (vfs_ready()) {
         process_init();
-        early_puts("K: init\n");
-        int rc = process_run("/init");
 
-        if (rc != 0) {
-            kprintf("kernel: /init did not run (%d)\n", rc);
+        /* /init is the ring-3 self-test suite. Run it only on a bare console
+         * (no data disk), where it is the boot smoke test. A normal system
+         * boot with /data attached goes straight to the desktop; the tests
+         * are still available with the 'init' command. */
+        if (!vfs_has_data()) {
+            early_puts("K: init\n");
+            int rc = process_run("/init");
+
+            if (rc != 0) {
+                kprintf("kernel: /init did not run (%d)\n", rc);
+            }
+            early_puts("K: initdone\n");
         }
-        early_puts("K: initdone\n");
 
-        /* Boot straight to the desktop. The kernel console stays reachable
-         * over serial, and 'stop' returns the screen to it. */
+        /* The kernel console stays reachable over serial, and 'stop' returns
+         * the screen to it. */
         if (fb_ready()) {
             early_puts("K: wm\n");
-            rc = process_run("/bin/wm");
+            int rc = process_run("/bin/wm");
+
             if (rc != 0) {
                 kprintf("kernel: desktop did not start (%d)\n", rc);
             }

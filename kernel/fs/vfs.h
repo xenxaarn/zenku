@@ -101,6 +101,7 @@ int vfs_stat(const char *path, struct vfs_stat *out);
 
 /* Mount a writable (or read-only fallback) ext2 volume at /data. */
 int vfs_mount_data(struct ext2_fs *fs, bool writable);
+bool vfs_has_data(void);
 
 /* Additive write operations. They return -EROFS unless the path is on a
  * writable mount. */
