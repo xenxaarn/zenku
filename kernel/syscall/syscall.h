@@ -56,6 +56,7 @@
 #define SYS_bind     49
 #define SYS_listen   50
 #define SYS_net_ping 190
+#define SYS_resolve  191
 
 void syscall_dispatch(struct regs *r);
 void syscall_init(void);

@@ -5,6 +5,7 @@
 #include <console.h>
 #include <errno.h>
 #include <kio.h>
+#include <dns.h>
 #include <mm/usercopy.h>
 #include <mm/vmm.h>
 #include <net.h>
@@ -632,6 +633,23 @@ void syscall_dispatch(struct regs *r)
             prc = -EFAULT;
         }
         ret = prc;
+        break;
+    }
+    case SYS_resolve: {
+        char name[256];
+        uint32_t ip = 0;
+        int rc;
+
+        if (copy_from_user(name, r->rdi, sizeof(name)) != 0) {
+            ret = -EFAULT;
+            break;
+        }
+        name[sizeof(name) - 1] = '\0';
+        rc = net_dns_resolve(name, &ip);
+        if (rc == 0 && copy_to_user(r->rsi, &ip, sizeof(ip)) != 0) {
+            rc = -EFAULT;
+        }
+        ret = rc;
         break;
     }
     case SYS_socket:

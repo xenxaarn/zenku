@@ -87,6 +87,7 @@ typedef long intptr_t;
 #define SYS_bind     49
 #define SYS_listen   50
 #define SYS_net_ping 190
+#define SYS_resolve  191
 
 #define AF_INET     2
 #define SOCK_STREAM 1
@@ -240,6 +241,12 @@ static inline long sys_net_ping(unsigned int ip, unsigned int timeout_ms,
                                 unsigned int *rtt_ms)
 {
     return syscall3(SYS_net_ping, (long)ip, (long)timeout_ms, (long)rtt_ms);
+}
+
+/* Resolve a hostname to an IPv4 address (network byte order). */
+static inline long sys_resolve(const char *name, unsigned int *ip_out)
+{
+    return syscall3(SYS_resolve, (long)name, (long)ip_out, 0);
 }
 
 static inline long sys_socket(int domain, int type, int protocol)

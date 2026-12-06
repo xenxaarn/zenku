@@ -1,5 +1,6 @@
 #include <console.h>
 #include <devfs.h>
+#include <dns.h>
 #include <errno.h>
 #include <ext2.h>
 #include <fb.h>
@@ -788,7 +789,7 @@ static void command_run(void)
     if (strcmp(g_line, "help") == 0) {
         console_puts("commands: help, fetch, colors, ls, cat, stat, devtest, "
                      "init, sh, wm, stop, ps, mem, ticks, uptime, version, "
-                     "ping, clear\n");
+                     "ping, nslookup, clear\n");
     } else if (strcmp(g_line, "fetch") == 0) {
         command_fetch();
     } else if (strncmp(g_line, "ls", 2) == 0 &&
@@ -875,6 +876,30 @@ static void command_run(void)
                 console_puts(" ms\n");
             } else {
                 console_puts("ping: no reply (");
+                put_uint((uint64_t)(-rc));
+                console_puts(")\n");
+            }
+        }
+    } else if (strncmp(g_line, "nslookup", 8) == 0 &&
+               (g_line[8] == '\0' || g_line[8] == ' ')) {
+        const char *name = skip_spaces(g_line + 8);
+
+        if (!*name) {
+            console_puts("usage: nslookup <name>\n");
+        } else {
+            uint32_t ip = 0;
+            int rc = net_dns_resolve(name, &ip);
+
+            if (rc == 0) {
+                char s[16];
+
+                net_ip_to_str(ip, s);
+                console_puts(name);
+                console_puts(" -> ");
+                console_puts(s);
+                console_putc('\n');
+            } else {
+                console_puts("nslookup: failed (");
                 put_uint((uint64_t)(-rc));
                 console_puts(")\n");
             }

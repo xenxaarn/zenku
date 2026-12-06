@@ -63,7 +63,29 @@ int main(long argc, char **argv)
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
     sa.sin_port = (unsigned short)(((port & 0xFF) << 8) | ((port >> 8) & 0xFF));
-    sa.sin_addr = parse_ip(host);
+    {
+        int numeric = 1;
+
+        for (const char *q = host; *q; q++) {
+            if (!((*q >= '0' && *q <= '9') || *q == '.')) {
+                numeric = 0;
+                break;
+            }
+        }
+        if (numeric) {
+            sa.sin_addr = parse_ip(host);
+        } else {
+            unsigned int ip = 0;
+            long rc = sys_resolve(host, &ip);
+
+            if (rc < 0) {
+                printf("wget: cannot resolve %s (%ld)\n", host, rc);
+                sys_close(fd);
+                return 1;
+            }
+            sa.sin_addr = ip;
+        }
+    }
 
     printf("wget: connecting to %s:%d\n", host, port);
     rc = sys_connect(fd, &sa);

@@ -46,9 +46,24 @@ bool net_arp_resolve(uint32_t ip, uint8_t mac[6], uint32_t timeout_ms);
 /* Transmit an IP packet. Loopback destinations are delivered internally. */
 int net_ip_output(const uint8_t *dst_mac, const uint8_t *packet, uint16_t len);
 
+/* Send a UDP datagram (ports in host order). */
+int net_udp_send(uint32_t src_ip, uint32_t dst_ip, uint16_t src_port,
+                 uint16_t dst_port, const void *payload, uint16_t len);
+
+/* Send a UDP request and wait for a reply addressed to src_port. Returns 0 and
+ * fills reply/reply_len/reply_src_ip, or a negative errno. */
+int net_udp_exchange(uint32_t src_ip, uint32_t dst_ip, uint16_t dst_port,
+                     uint16_t src_port, const void *req, uint16_t req_len,
+                     void *reply, uint16_t reply_cap, uint16_t *reply_len,
+                     uint32_t timeout_ms, uint32_t *reply_src_ip);
+
 uint32_t net_local_ip(void);
 uint32_t net_gateway_ip(void);
 uint32_t net_loopback_ip(void);
+uint32_t net_dns_ip(void);
+void net_mac(uint8_t out[6]);
+void net_set_config(uint32_t ip, uint32_t gateway, uint32_t mask,
+                    uint32_t dns);
 
 /* Next hop for ip: itself when on-subnet, otherwise the gateway. */
 uint32_t net_next_hop(uint32_t ip);

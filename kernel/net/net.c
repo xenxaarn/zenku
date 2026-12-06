@@ -1,5 +1,6 @@
 #include <net.h>
 #include <compiler.h>
+#include <dhcp.h>
 #include <e1000.h>
 #include <errno.h>
 #include <kio.h>
@@ -56,6 +57,7 @@ static uint8_t g_mac[6];
 static uint32_t g_ip;
 static uint32_t g_gateway;
 static uint32_t g_mask;
+static uint32_t g_dns;
 static uint32_t g_loopback;
 static bool g_ready;
 
@@ -75,6 +77,12 @@ static struct arp_entry g_arp[ARP_CACHE_SIZE];
 static volatile bool g_reply_seen;
 static uint16_t g_ping_id;
 static uint16_t g_ping_seq;
+
+static uint16_t g_udp_wait_port;
+static uint32_t g_udp_reply_src;
+static uint8_t g_udp_reply[2048];
+static uint16_t g_udp_reply_len;
+static volatile bool g_udp_reply_ready;
 
 static inline uint16_t htons(uint16_t v)
 {
@@ -280,6 +288,162 @@ static void handle_arp(const uint8_t *p, uint16_t len)
     }
 }
 
+static uint16_t udp_checksum(uint32_t src, uint32_t dst, const uint8_t *udp,
+                             uint16_t len)
+{
+    uint32_t sum = 0;
+    const uint8_t *s = (const uint8_t *)&src;
+    const uint8_t *d = (const uint8_t *)&dst;
+    const uint8_t *p = udp;
+    uint16_t n = len;
+
+    sum += (uint32_t)((s[0] << 8) | s[1]);
+    sum += (uint32_t)((s[2] << 8) | s[3]);
+    sum += (uint32_t)((d[0] << 8) | d[1]);
+    sum += (uint32_t)((d[2] << 8) | d[3]);
+    sum += NET_IP_PROTO_UDP;
+    sum += len;
+    while (n > 1) {
+        sum += (uint32_t)((p[0] << 8) | p[1]);
+        p += 2;
+        n -= 2;
+    }
+    if (n) {
+        sum += (uint32_t)p[0] << 8;
+    }
+    while (sum >> 16) {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    return (uint16_t)(~sum & 0xFFFF);
+}
+
+int net_udp_send(uint32_t src_ip, uint32_t dst_ip, uint16_t src_port,
+                 uint16_t dst_port, const void *payload, uint16_t len)
+{
+    uint8_t pkt[20 + 8 + 1500];
+    uint8_t *udp = pkt + 20;
+    uint8_t *iph = pkt;
+    uint16_t udplen = (uint16_t)(8 + len);
+    uint16_t iplen = (uint16_t)(20 + udplen);
+    uint16_t cs;
+    uint8_t mac[6];
+
+    if (len > 1500) {
+        return -EINVAL;
+    }
+    udp[0] = (uint8_t)(src_port >> 8);
+    udp[1] = (uint8_t)src_port;
+    udp[2] = (uint8_t)(dst_port >> 8);
+    udp[3] = (uint8_t)dst_port;
+    udp[4] = (uint8_t)(udplen >> 8);
+    udp[5] = (uint8_t)udplen;
+    udp[6] = 0;
+    udp[7] = 0;
+    if (len) {
+        memcpy(udp + 8, payload, len);
+    }
+    cs = udp_checksum(src_ip, dst_ip, udp, udplen);
+    if (cs == 0) {
+        cs = 0xFFFF;
+    }
+    udp[6] = (uint8_t)(cs >> 8);
+    udp[7] = (uint8_t)cs;
+
+    iph[0] = 0x45;
+    iph[1] = 0;
+    iph[2] = (uint8_t)(iplen >> 8);
+    iph[3] = (uint8_t)iplen;
+    iph[4] = 0;
+    iph[5] = 0;
+    iph[6] = 0;
+    iph[7] = 0;
+    iph[8] = 64;
+    iph[9] = NET_IP_PROTO_UDP;
+    iph[10] = 0;
+    iph[11] = 0;
+    memcpy(iph + 12, &src_ip, 4);
+    memcpy(iph + 16, &dst_ip, 4);
+    cs = net_checksum(iph, 20);
+    iph[10] = (uint8_t)(cs >> 8);
+    iph[11] = (uint8_t)cs;
+
+    if (dst_ip == 0xFFFFFFFFu) {
+        memset(mac, 0xFF, 6);
+    } else if (dst_ip == g_loopback) {
+        memset(mac, 0, 6);
+    } else if (!net_arp_resolve(net_next_hop(dst_ip), mac, 2000)) {
+        return -EHOSTUNREACH;
+    }
+    return net_ip_output(mac, pkt, iplen);
+}
+
+static void handle_udp(const struct ip_hdr *ip, const uint8_t *p, uint16_t len)
+{
+    uint16_t sport;
+    uint16_t dport;
+    uint16_t ulen;
+    uint16_t plen;
+
+    if (len < 8) {
+        return;
+    }
+    sport = (uint16_t)((p[0] << 8) | p[1]);
+    dport = (uint16_t)((p[2] << 8) | p[3]);
+    ulen = (uint16_t)((p[4] << 8) | p[5]);
+    if (ulen < 8 || ulen > len) {
+        ulen = len;
+    }
+    if (g_udp_wait_port == 0 || dport != g_udp_wait_port) {
+        return;
+    }
+    plen = (uint16_t)(ulen - 8);
+    if (plen > sizeof(g_udp_reply)) {
+        plen = sizeof(g_udp_reply);
+    }
+    memcpy(g_udp_reply, p + 8, plen);
+    g_udp_reply_len = plen;
+    g_udp_reply_src = ip->src;
+    (void)sport;
+    g_udp_reply_ready = true;
+}
+
+int net_udp_exchange(uint32_t src_ip, uint32_t dst_ip, uint16_t dst_port,
+                     uint16_t src_port, const void *req, uint16_t req_len,
+                     void *reply, uint16_t reply_cap, uint16_t *reply_len,
+                     uint32_t timeout_ms, uint32_t *reply_src_ip)
+{
+    uint64_t deadline;
+
+    if (net_udp_send(src_ip, dst_ip, src_port, dst_port, req, req_len) != 0) {
+        return -EHOSTUNREACH;
+    }
+    g_udp_reply_ready = false;
+    g_udp_wait_port = src_port;
+    deadline = pit_ticks() + ((uint64_t)timeout_ms * pit_frequency()) / 1000;
+    while (pit_ticks() < deadline) {
+        net_poll();
+        if (g_udp_reply_ready) {
+            uint16_t n = g_udp_reply_len;
+
+            if (n > reply_cap) {
+                n = reply_cap;
+            }
+            memcpy(reply, g_udp_reply, n);
+            if (reply_len) {
+                *reply_len = n;
+            }
+            if (reply_src_ip) {
+                *reply_src_ip = g_udp_reply_src;
+            }
+            g_udp_wait_port = 0;
+            return 0;
+        }
+        __asm__ volatile("sti; hlt");
+    }
+    g_udp_wait_port = 0;
+    return -ETIMEDOUT;
+}
+
 static void handle_icmp(const uint8_t *ethsrc, const struct ip_hdr *ip,
                         const uint8_t *p, uint16_t len)
 {
@@ -346,7 +510,8 @@ static void handle_ip(const uint8_t *ethsrc, const uint8_t *p, uint16_t len)
     if (ihl < sizeof(struct ip_hdr) || len < ihl) {
         return;
     }
-    if (ip->dst != g_ip && ip->dst != g_loopback) {
+    if (ip->dst != g_ip && ip->dst != g_loopback &&
+        ip->dst != 0xFFFFFFFFu) {
         return;
     }
     total = ntohs(ip->total_len);
@@ -357,6 +522,8 @@ static void handle_ip(const uint8_t *ethsrc, const uint8_t *p, uint16_t len)
         handle_icmp(ethsrc, ip, p + ihl, (uint16_t)(total - ihl));
     } else if (ip->proto == NET_IP_PROTO_TCP) {
         tcp_input(ip, p + ihl, (uint16_t)(total - ihl));
+    } else if (ip->proto == NET_IP_PROTO_UDP) {
+        handle_udp(ip, p + ihl, (uint16_t)(total - ihl));
     }
 }
 
@@ -518,9 +685,18 @@ void net_init(void)
     g_ip = net_ip_from_str("10.0.2.15");
     g_gateway = net_ip_from_str("10.0.2.2");
     g_mask = net_ip_from_str("255.255.255.0");
+    g_dns = net_ip_from_str("10.0.2.3");
     g_ready = true;
     net_ip_to_str(g_ip, addr);
     kprintf("net: %s/24 gw 10.0.2.2 (static)\n", addr);
+
+    /* Prefer a real lease when the network offers one. */
+    if (net_dhcp() == 0) {
+        net_ip_to_str(g_ip, addr);
+        kprintf("net: dhcp lease %s\n", addr);
+    } else {
+        kprintf("net: dhcp unavailable, using static address\n");
+    }
 
     /* Loopback proves the IPv4/ICMP path without any gateway. */
     if (net_ping(g_loopback, 1000, &rtt) == 0) {
@@ -555,6 +731,24 @@ uint32_t net_gateway_ip(void)
 uint32_t net_loopback_ip(void)
 {
     return g_loopback;
+}
+
+uint32_t net_dns_ip(void)
+{
+    return g_dns;
+}
+
+void net_mac(uint8_t out[6])
+{
+    memcpy(out, g_mac, 6);
+}
+
+void net_set_config(uint32_t ip, uint32_t gateway, uint32_t mask, uint32_t dns)
+{
+    g_ip = ip;
+    g_gateway = gateway;
+    g_mask = mask;
+    g_dns = dns;
 }
 
 uint32_t net_next_hop(uint32_t ip)

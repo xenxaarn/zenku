@@ -22,6 +22,7 @@ KERNEL_CSRCS := kernel/main.c kernel/fb.c kernel/panic.c \
                 kernel/fs/shm.c kernel/fs/pty.c fs/ext2_write.c fs/partition.c \
                 kernel/exec/loader.c kernel/sched/process.c kernel/syscall/syscall.c kernel/idle.c \
                 kernel/net/net.c kernel/net/tcp.c kernel/net/socket.c \
+                kernel/net/dhcp.c kernel/net/dns.c \
                 drivers/pic.c drivers/pit.c drivers/ps2.c drivers/mouse.c drivers/serial.c \
                 drivers/time/rtc.c drivers/acpi.c drivers/pci.c drivers/ahci.c \
                 drivers/pata.c drivers/e1000.c \
