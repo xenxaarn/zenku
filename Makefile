@@ -82,6 +82,7 @@ USER_IPCTEST_ELF := $(BUILD)/user/ipctest.elf
 USER_PING_ELF    := $(BUILD)/user/ping.elf
 USER_WGET_ELF    := $(BUILD)/user/wget.elf
 USER_CURL_ELF    := $(BUILD)/user/curl.elf
+USER_INSTALL_BROWSER_ELF := $(BUILD)/user/install-browser.elf
 USER_TCPTEST_ELF := $(BUILD)/user/tcptest.elf
 USER_BROWSE_ELF := $(BUILD)/user/browse.elf
 USER_BROWSER_ELF := $(BUILD)/user/browser.elf
@@ -122,7 +123,7 @@ KERNEL_OBJS := $(patsubst %.c,$(BUILD)/kernel/obj/%.o,$(KERNEL_CSRCS)) \
 KERNEL_TEST_OBJS := $(patsubst %.c,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_CSRCS)) \
                     $(patsubst %.asm,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_ASMS))
 
-.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-mem test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi browser-pkg
+.PHONY: all iso run debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-mem test-install test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi browser-pkg
 
 all: iso
 
@@ -458,6 +459,11 @@ $(USER_CURL_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/curl.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
 
+$(USER_INSTALL_BROWSER_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/install-browser.o $(USER_NET_OBJS) $(BEARSSL_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/install-browser.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
+
 $(USER_TCPTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/tcptest.o user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
@@ -553,7 +559,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_HEAD_ELF) $(USER_CLEAR_ELF) $(USER_PWD_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
            $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
-           $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_CURL_ELF) $(USER_TCPTEST_ELF) \
+           $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_CURL_ELF) $(USER_INSTALL_BROWSER_ELF) $(USER_TCPTEST_ELF) \
            $(USER_BROWSE_ELF) $(USER_FPUTEST_ELF) \
            $(USER_NSTEST_ELF) $(USER_MEMTEST_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
@@ -583,6 +589,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_PING_ELF) $(USER_BIN_DIR)/ping
 	cp $(USER_WGET_ELF) $(USER_BIN_DIR)/wget
 	cp $(USER_CURL_ELF) $(USER_BIN_DIR)/curl
+	cp $(USER_INSTALL_BROWSER_ELF) $(USER_BIN_DIR)/install-browser
 	cp $(USER_TCPTEST_ELF) $(USER_BIN_DIR)/tcptest
 	cp $(USER_BROWSE_ELF) $(USER_BIN_DIR)/browse
 	cp $(USER_FPUTEST_ELF) $(USER_BIN_DIR)/fputest
@@ -662,6 +669,9 @@ test-netsurf: $(ISO)
 
 test-mem: $(ISO)
 	QEMU=$(QEMU) scripts/run-mem-test.sh $(ISO)
+
+test-install: $(ISO) browser-pkg
+	QEMU=$(QEMU) scripts/run-install-test.sh $(ISO)
 
 # ---------------------------------------------------------------------------
 # Browser package. The browser is NOT part of the ISO: `install-browser`

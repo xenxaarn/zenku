@@ -644,6 +644,7 @@ static void parse_app_file(const char *path)
 
     if (title[0] && exec[0]) {
         app_add(title, exec, w, h, icon);
+        printf("wm: installed app '%s' -> %s\n", title, exec);
     }
 }
 
