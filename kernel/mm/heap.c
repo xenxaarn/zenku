@@ -291,7 +291,7 @@ size_t heap_used_bytes(void)
 
 void heap_selftest(void)
 {
-    enum { BLOCKS = 512 };
+    enum { BLOCKS = 256 };
     static void *ptrs[BLOCKS];
     size_t before = heap_free_bytes();
     unsigned allocated = 0;

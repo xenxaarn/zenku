@@ -34,6 +34,10 @@ struct ip_hdr {
 void net_init(void);
 bool net_ready(void);
 
+/* Finish network configuration (DHCP and the gateway probe) after boot. Runs
+ * from the idle loop so the desktop is not held up waiting on the network. */
+void net_bringup(void);
+
 /* Poll the NIC receive ring and dispatch any frames. */
 void net_poll(void);
 

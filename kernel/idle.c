@@ -21,6 +21,10 @@ void idle_poll(void)
     /* Service the NIC so a process blocked on poll()/recv() makes progress. */
     net_poll();
 
+    /* One-time network bring-up (DHCP, gateway probe) runs here, after the
+     * desktop is up, so boot never blocks on the network. */
+    net_bringup();
+
     /*
      * A userland compositor owns the framebuffer. Keep servicing the serial
      * console, but leave the screen, pointer, and keyboard entirely to it:

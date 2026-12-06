@@ -51,7 +51,7 @@
 %define FONT_ADDR               0x70000
 %define DISK_BOUNCE_ADDR        0x80000
 %define DISK_BOUNCE_SEG         0x8000
-%define DISK_CHUNK_BYTES        0x8000          ; 32 KiB per BIOS transfer
+%define DISK_CHUNK_BYTES        0x10000         ; 64 KiB per BIOS transfer
 
 %define EXT2_ADDR               0x04000000
 %define EXT2_MAX_BYTES          0x02000000      ; 32 MiB

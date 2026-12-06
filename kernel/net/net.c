@@ -60,6 +60,7 @@ static uint32_t g_mask;
 static uint32_t g_dns;
 static uint32_t g_loopback;
 static bool g_ready;
+static bool g_bringup;
 
 static uint8_t g_tx[FRAME_MAX];
 static uint8_t g_rx[FRAME_MAX];
@@ -671,8 +672,6 @@ int net_ping(uint32_t ip, uint32_t timeout_ms, uint32_t *rtt_ms)
 void net_init(void)
 {
     char addr[16];
-    uint32_t rtt = 0;
-    uint8_t gwmac[6];
 
     g_loopback = net_ip_from_str("127.0.0.1");
     sock_init();
@@ -689,6 +688,27 @@ void net_init(void)
     g_ready = true;
     net_ip_to_str(g_ip, addr);
     kprintf("net: %s/24 gw 10.0.2.2 (static)\n", addr);
+
+    /* The address above is a working starting point; the rest (a real DHCP
+     * lease and the gateway probe) is done from the idle loop so the boot
+     * does not stall on the network. */
+    g_bringup = true;
+}
+
+void net_bringup(void)
+{
+    char addr[16];
+    uint32_t rtt = 0;
+    uint8_t gwmac[6];
+
+    if (!g_bringup) {
+        return;
+    }
+    g_bringup = false;
+
+    if (!g_ready) {
+        return;
+    }
 
     /* Prefer a real lease when the network offers one. */
     if (net_dhcp() == 0) {

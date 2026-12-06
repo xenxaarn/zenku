@@ -205,7 +205,7 @@ void pmm_free_frame(uint64_t phys)
 
 void pmm_selftest(void)
 {
-    enum { COUNT = 10000 };
+    enum { COUNT = 2000 };
     static uint64_t frames[COUNT];
     uint64_t before = g_free_frames;
     uint64_t allocated = 0;

@@ -294,7 +294,7 @@ void kmain(struct boot_info *bi)
     early_puts("K: irq\n");
 
     /* Prove the timer actually fires before the kernel idles. */
-    pit_wait_ticks(10);
+    pit_wait_ticks(3);
     early_puts("K: timer\n");
     kprintf("kernel: timer running (%llu ticks)\n", pit_ticks());
 
@@ -307,7 +307,7 @@ void kmain(struct boot_info *bi)
      * The desktop itself is the userland compositor: type "wm" to run it. */
     fb_present();
     early_puts("K: present\n");
-    pit_wait_ticks(pit_frequency() / 2);
+    pit_wait_ticks(pit_frequency() / 4);
 
     if (fb_ready() && (bi->flags & BOOT_FLAG_FONT)) {
         console_init(0, 0, (int)fb_width(), (int)fb_height(), 1);

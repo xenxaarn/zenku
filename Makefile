@@ -572,7 +572,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	@for f in $(USER_BIN_DIR)/*; do \
 		$(STRIP) --strip-debug "$$f" 2>/dev/null || true; \
 	done
-	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 16 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER) $(ICONS)
+	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 8 $(USER_INIT_ELF) $(USER_BIN_DIR) $(WALLPAPER) $(ICONS)
 
 $(ROOTFS_TEST): $(KERNEL_TEST_ELF) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
