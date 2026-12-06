@@ -88,7 +88,7 @@ USER_BROWSE_ELF := $(BUILD)/user/browse.elf
 USER_BROWSER_ELF := $(BUILD)/user/browser.elf
 USER_FPUTEST_ELF := $(BUILD)/user/fputest.elf
 USER_NSTEST_ELF := $(BUILD)/user/nstest.elf
-USER_NETSURF_ELF := $(BUILD)/user/netsurf.elf
+USER_NSRENDER_ELF := $(BUILD)/user/nsrender.elf
 USER_MEMTEST_ELF := $(BUILD)/user/memtest.elf
 USER_WM_ELF     := $(BUILD)/user/wm.elf
 USER_TERM_ELF   := $(BUILD)/user/term.elf
@@ -124,7 +124,7 @@ KERNEL_OBJS := $(patsubst %.c,$(BUILD)/kernel/obj/%.o,$(KERNEL_CSRCS)) \
 KERNEL_TEST_OBJS := $(patsubst %.c,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_CSRCS)) \
                     $(patsubst %.asm,$(BUILD)/kernel-test/obj/%.o,$(KERNEL_ASMS))
 
-.PHONY: all iso run run-browser debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-netsurf-render test-mem test-install test-host check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi browser-pkg
+.PHONY: all iso run run-browser debug test test-input test-serial test-fs test-user test-proc test-sh test-wm test-uefi test-net test-fpu test-netsurf test-netsurf-render nsrender test-mem test-install test-host netsurf-fbtk netsurf-core netsurf check check-link test-faults fault-test test-disk test-disk-ahci test-disk-pata test-disk-gpt test-disk-faults clean distclean doctor size layout layout-test help boot toolchain stage3 kernel rootfs uefi browser-pkg
 
 all: iso
 
@@ -351,6 +351,7 @@ $(BUILD)/netsurf/obj/$(NS_DIR)/libdom/%.o: $(NS_DIR)/libdom/%.c | $(BUILD)/dirs
 	$(CC) $(NS_CFLAGS) $(NS_DOM_INC) -c -o $@ $<
 
 include third_party/netsurf/netsurf.mk
+include third_party/netsurf/fbfront.mk
 
 $(USER_INIT_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/init/init.o user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
@@ -690,13 +691,18 @@ test-install: $(ISO) browser-pkg
 BROWSER_PKG_DIR := $(BUILD)/pkg
 BROWSER_PKG     := $(BROWSER_PKG_DIR)/browser
 
-browser-pkg: $(USER_NETSURF_ELF) | $(BUILD)/dirs
+browser-pkg: $(USER_NETSURF_FB_ELF) | $(BUILD)/dirs
 	@mkdir -p $(BROWSER_PKG_DIR)
-	cp $(USER_NETSURF_ELF) $(BROWSER_PKG)
+	cp $(USER_NETSURF_FB_ELF) $(BROWSER_PKG)
 	$(STRIP) --strip-debug $(BROWSER_PKG)
 	printf 'name=Browser\nexec=/data/pkg/browser\nwidth=820\nheight=620\nicon=browser\n' \
 		> $(BROWSER_PKG_DIR)/browser.app
 	@echo "browser package: $(BROWSER_PKG) ($$(stat -c%s $(BROWSER_PKG)) bytes)"
+
+# The browser itself (NetSurf's own fbtk GUI).
+browser: $(USER_NETSURF_FB_ELF)
+
+.PHONY: browser
 
 # Storage persistence and failure paths. Each target boots the live ISO with
 # a prepared data disk attached.

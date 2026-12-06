@@ -2199,6 +2199,10 @@ main(int argc, char** argv)
 	};
 
         ret = netsurf_register(&framebuffer_table);
+        {
+            extern void ns_install_resources(void);
+            ns_install_resources();
+        }
         if (ret != NSERROR_OK) {
 		die("NetSurf operation table failed registration");
         }
@@ -2233,6 +2237,7 @@ main(int argc, char** argv)
 	if (ret != NSERROR_OK) {
 		die("NetSurf failed to initialise");
 	}
+	{ extern nserror ns_fetch_register(void); ns_fetch_register(); }
 
 	/* Override, since we have no support for non-core SELECT menu */
 	nsoption_set_bool(core_select_menu, true);

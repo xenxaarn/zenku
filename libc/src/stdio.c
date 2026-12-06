@@ -411,6 +411,12 @@ int fflush(FILE *stream)
     return 0;
 }
 
+void setbuf(FILE *stream, char *buf)
+{
+    (void)stream;
+    (void)buf;
+}
+
 size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream)
 {
     size_t total = size * nmemb;

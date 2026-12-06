@@ -29,6 +29,14 @@ static struct nsfb_surface_s surfaces[MAX_SURFACES];
 static int surface_count = 0;
 
 /* internal routine which lets surfaces register their presence at runtime */
+/* The Zenku ELF loader does not run ELF constructors, so the surface
+ * registration attribute cannot be relied on. Call this explicitly. */
+extern void nsfb_register_ram_surface(void);
+void nsfb_register_builtin_surfaces(void)
+{
+    nsfb_register_ram_surface();
+}
+
 void _nsfb_register_surface(const enum nsfb_type_e type, 
                              const nsfb_surface_rtns_t *rtns, 
                              const char *name)

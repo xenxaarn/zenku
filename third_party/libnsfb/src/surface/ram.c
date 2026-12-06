@@ -111,12 +111,30 @@ static int ram_finalise(nsfb_t *nsfb)
     return 0;
 }
 
+/* Zenku host hooks: the compositor supplies input events and receives the
+ * rendered surface. Weak so plain libnsfb builds are unaffected. */
+extern bool zenku_nsfb_event(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
+    __attribute__((weak));
+extern int zenku_nsfb_present(nsfb_t *nsfb, nsfb_bbox_t *box)
+    __attribute__((weak));
+
 static bool ram_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 {
+    if (zenku_nsfb_event != NULL) {
+        return zenku_nsfb_event(nsfb, event, timeout);
+    }
     UNUSED(nsfb);
     UNUSED(event);
     UNUSED(timeout);
     return false;
+}
+
+static int ram_update(nsfb_t *nsfb, nsfb_bbox_t *box)
+{
+    if (zenku_nsfb_present != NULL) {
+        return zenku_nsfb_present(nsfb, box);
+    }
+    return 0;
 }
 
 const nsfb_surface_rtns_t ram_rtns = {
@@ -124,10 +142,18 @@ const nsfb_surface_rtns_t ram_rtns = {
     .initialise = ram_initialise,
     .finalise = ram_finalise,
     .input = ram_input,
+    .update = ram_update,
     .geometry = ram_set_geometry,
 };
 
 NSFB_SURFACE_DEF(ram, NSFB_SURFACE_RAM, &ram_rtns)
+
+/* Explicit registration for platforms whose ELF loader does not run
+ * constructors (Zenku). */
+void nsfb_register_ram_surface(void)
+{
+    ram_register_surface();
+}
 
 /*
  * Local variables:

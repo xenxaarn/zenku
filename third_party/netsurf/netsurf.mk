@@ -13,7 +13,7 @@ NSC_DIR        := third_party/netsurf/core
 NSC_COMPAT_DIR := third_party/netsurf/compat
 NSC_GCC_INC    := $(shell $(CC) -print-file-name=include)
 
-NSC_INC := -nostdinc -isystem $(NSC_GCC_INC) \
+NSC_INC := -nostdinc -isystem $(NSC_GCC_INC) -Ithird_party/netsurf \
            -I$(NSC_COMPAT_DIR)/include -I$(NSC_DIR) -I$(NSC_DIR)/include \
            -I$(NSC_DIR)/content -I$(NSC_DIR)/content/handlers \
            $(NS_DOM_INC) -Ilibc/include -Iinclude
@@ -21,6 +21,7 @@ NSC_INC := -nostdinc -isystem $(NSC_GCC_INC) \
 NSC_DEFS := -UWITH_JPEG -UWITH_PNG -UWITH_GIF -UWITH_BMP -UWITH_WEBP \
             -UWITH_VIDEO -UWITH_PDF_EXPORT -UWITH_NS_SVG -UWITH_NSSPRITE \
             -DWITHOUT_ICONV_FILTER -DNDEBUG -D_ALIGNED= \
+            -Dnsframebuffer \
             -DNETSURF_BUILTIN_LOG_FILTER='"(level:WARNING)"' \
             -DNETSURF_BUILTIN_VERBOSE_FILTER='"(level:VERBOSE)"'
 
@@ -76,7 +77,7 @@ $(BUILD)/user/obj/user/netsurf/%.o: user/netsurf/%.c | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_CFLAGS) -c -o $@ $<
 
-$(USER_NETSURF_ELF): $(BUILD)/user/obj/user/crt0.o $(NS_FE_OBJS) \
+$(USER_NSRENDER_ELF): $(BUILD)/user/obj/user/crt0.o $(NS_FE_OBJS) \
                      $(USER_NET_OBJS) $(BEARSSL_OBJS) \
                      $(NSC_OBJS) $(NSC_COMPAT_OBJS) $(NS_OBJS) \
                      $(USER_GUI_OBJS) \
@@ -88,6 +89,6 @@ $(USER_NETSURF_ELF): $(BUILD)/user/obj/user/crt0.o $(NS_FE_OBJS) \
 		$(NSC_OBJS) $(NSC_COMPAT_OBJS) $(NS_OBJS) \
 		$(USER_GUI_OBJS) $(USER_LIBC_OBJS)
 
-netsurf: $(USER_NETSURF_ELF)
+nsrender: $(USER_NSRENDER_ELF)
 
 .PHONY: netsurf

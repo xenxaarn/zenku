@@ -7,7 +7,12 @@
  */
 
 #include <stddef.h>
+#include <string.h>
+
+#include "utils/errors.h"
 #include "nsresources.h"
+#include "desktop/gui_table.h"
+#include "netsurf/fetch.h"
 
 static const char res_adblock_css[] = {
     47,42,32,70,114,111,109,32,104,116,116,112,58,47,47,116,101,120,116,117,
@@ -997,3 +1002,36 @@ const struct ns_resource ns_resources[] = {
     { "quirks.css", res_quirks_css, sizeof(res_quirks_css) },
     { NULL, NULL, 0 }
 };
+
+/* ---- exported to any frontend ----------------------------------------- */
+
+nserror ns_resource_lookup(const char *path, const uint8_t **data,
+                           size_t *data_len)
+{
+    for (const struct ns_resource *r = ns_resources; r->path; r++) {
+        if (strcmp(r->path, path) == 0) {
+            *data = (const uint8_t *)r->data;
+            *data_len = r->len;
+            return NSERROR_OK;
+        }
+    }
+    return NSERROR_NOT_FOUND;
+}
+
+nserror ns_resource_release(const uint8_t *data)
+{
+    (void)data; /* resources are static */
+    return NSERROR_OK;
+}
+
+/* Install the embedded resources on a frontend's fetch table. */
+void ns_install_resources(void)
+{
+    extern struct netsurf_table *guit;
+
+    if (guit == NULL || guit->fetch == NULL) {
+        return;
+    }
+    guit->fetch->get_resource_data = ns_resource_lookup;
+    guit->fetch->release_resource_data = ns_resource_release;
+}
