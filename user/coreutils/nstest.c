@@ -3,11 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "domcss.h"
+
 /*
  * Smoke test for the vendored NetSurf support libraries. It feeds a small
- * HTML document through the real Hubbub HTML5 parser into a libdom document
- * and reads the root element back, exercising libhubbub, libparserutils,
- * libwapcaplet, and libdom on Zenku.
+ * HTML document through the real Hubbub HTML5 parser into a libdom document,
+ * then runs the libcss cascade over it (via the domcss bridge) and reads back
+ * the root element and a computed colour.
  */
 
 static const char page[] =
@@ -59,6 +61,43 @@ int main(long argc, char **argv)
     exc = dom_node_get_node_name(root, &name);
     if (exc == DOM_NO_ERR && name != NULL) {
         printf("nstest: root element <%s>\n", dom_string_data(name));
+    }
+
+    /* CSS cascade: give the paragraph a red colour and read it back. */
+    {
+        dom_string *id = NULL;
+        dom_element *el = NULL;
+
+        dom_string_create((const uint8_t *)"x", 1, &id);
+        if (dom_document_get_element_by_id(doc, id, &el) == DOM_NO_ERR &&
+            el != NULL) {
+            domcss *dc = domcss_create(800, 600);
+
+            if (dc) {
+                const char *sheet = "*{color:#00ff00} p{color:#ff0000}";
+                css_computed_style *st;
+
+                domcss_add_sheet(dc, sheet, strlen(sheet), "zenku:test.css");
+                st = domcss_style(dc, el);
+                if (st) {
+                    css_color col = 0;
+                    uint8_t disp = css_computed_display(st, false);
+
+                    css_computed_color(st, &col);
+                    printf("nstest: p display=%s color=#%06x\n",
+                           disp == CSS_DISPLAY_BLOCK ? "block" : "other",
+                           (unsigned)(col & 0xffffffu));
+                    css_computed_style_destroy(st);
+                } else {
+                    printf("nstest: style selection failed\n");
+                }
+                domcss_destroy(dc);
+            }
+            dom_node_unref(el);
+        }
+        if (id) {
+            dom_string_unref(id);
+        }
     }
 
     printf("nstest: ok, parsed %u bytes of HTML\n", (unsigned)strlen(page));

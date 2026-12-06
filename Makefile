@@ -462,12 +462,16 @@ $(USER_FPUTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreut
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/fputest.o $(USER_LIBC_OBJS)
 
-$(USER_NSTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(NS_OBJS) user/user.ld $(USER_LIBC_OBJS)
+$(USER_NSTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(BUILD)/user/obj/user/browser/domcss.o $(NS_OBJS) user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
-		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(NS_OBJS) $(USER_LIBC_OBJS)
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/nstest.o $(BUILD)/user/obj/user/browser/domcss.o $(NS_OBJS) $(USER_LIBC_OBJS)
 
 $(BUILD)/user/obj/user/coreutils/nstest.o: user/coreutils/nstest.c | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) $(NS_DOM_INC) -c -o $@ $<
+
+$(BUILD)/user/obj/user/browser/domcss.o: user/browser/domcss.c | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
 	$(CC) $(USER_CFLAGS) $(NS_DOM_INC) -c -o $@ $<
 

@@ -29,6 +29,7 @@ check() {
 }
 
 check "nstest: root element <HTML>"
+check "nstest: p display=block color=#ff0000"
 check "nstest: ok, parsed"
 
-echo "PASS: Hubbub parsed HTML into a libdom document"
+echo "PASS: Hubbub parsed HTML into a libdom document; libcss cascade applied"
