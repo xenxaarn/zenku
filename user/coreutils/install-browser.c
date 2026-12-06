@@ -67,6 +67,7 @@ int main(long argc, char **argv)
         fd = (int)sys_open(BROWSER_PATH, O_WRONLY | O_CREAT | O_TRUNC);
         if (fd < 0) {
             printf("install-browser: /data is not writable\n");
+            printf("install-browser: boot with `make run` for a data disk\n");
             sys_close(src);
             return 1;
         }

@@ -632,8 +632,15 @@ $(TEST_ISO): $(TEST_IMAGE) $(STAGE3_BIN) $(ROOTFS_TEST) scripts/mkiso.sh
 # ---------------------------------------------------------------------------
 # Run / debug / test
 # ---------------------------------------------------------------------------
-run: $(ISO)
-	$(QEMU) -cdrom $(ISO) $(QEMU_COMMON) -serial stdio $(QEMU_FLAGS)
+# A writable /data disk, created on demand, so `make run` can install apps.
+DATA_IMG := $(BUILD)/data.img
+
+$(DATA_IMG): scripts/mkdataimg.sh | $(BUILD)/dirs
+	scripts/mkdataimg.sh $@ 64 ZENKU_DATA mbr
+
+run: $(ISO) $(DATA_IMG)
+	$(QEMU) -cdrom $(ISO) $(QEMU_COMMON) -serial stdio $(QEMU_FLAGS) \
+		-drive file=$(DATA_IMG),format=raw,if=ide -boot order=d
 
 run-browser: $(ISO) browser-pkg
 	QEMU=$(QEMU) scripts/run-browser-demo.sh $(ISO)
