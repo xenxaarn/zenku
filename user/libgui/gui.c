@@ -105,6 +105,26 @@ int gui_connect(struct gui_window *win, int buf_w, int buf_h,
     if (!win || buf_w <= 0 || buf_h <= 0 || want_w <= 0 || want_h <= 0) {
         return -1;
     }
+
+    /* Allocate the shared buffer at least as large as the screen so the
+     * compositor can maximize the window later without remapping it. */
+    {
+        struct zenku_fb_info fb;
+        long fb_fd = sys_open("/dev/fb0", O_RDONLY);
+
+        memset(&fb, 0, sizeof(fb));
+        if (fb_fd >= 0) {
+            if (sys_ioctl((int)fb_fd, ZENKU_FBIO_GET_INFO, &fb) == 0) {
+                if ((int)fb.width > buf_w) {
+                    buf_w = (int)fb.width;
+                }
+                if ((int)fb.height > buf_h) {
+                    buf_h = (int)fb.height;
+                }
+            }
+            sys_close((int)fb_fd);
+        }
+    }
     if (want_w > buf_w) {
         want_w = buf_w;
     }
