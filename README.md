@@ -4,8 +4,8 @@
 assembly.**
 
 Zenku boots on BIOS and UEFI systems from a single ISO, runs a higher-half
-kernel with 4-level paging, and provides a small Unix environment: a read-only
-ext2 root filesystem, a persistent writable ext2 volume mounted at `/data`,
+kernel with 4-level paging, and provides a small Unix environment: a RAM-backed
+writable ext2 root filesystem, a persistent writable ext2 volume mounted at `/data`,
 processes, pipes, an interactive shell, core utilities, and a graphical
 desktop. The kernel is codenamed **Thunder**.
 

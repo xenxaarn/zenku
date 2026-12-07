@@ -92,6 +92,14 @@ check() {
     fi
 }
 
+check_not() {
+    if grep -q -- "$1" "$CLEAN"; then
+        echo "FAIL ($MODE): unexpected: $1"
+        tail -80 "$CLEAN"
+        exit 1
+    fi
+}
+
 # Prove the writer left a consistent filesystem behind. The data filesystem
 # starts at LBA 2048 in every mode that uses a partition table.
 fsck_ok() {
@@ -113,7 +121,7 @@ ahci|pata|gpt)
     check 'first'
     check 'second'
     check 'zenku-persist'
-    check 'sh: cannot open /root-write'
+    check_not 'sh: cannot open /root-write'
     check 'cat: cannot open /data/touched'
 
     boot "$(printf 'sh\rcat /data/marker\rcat /data/dir/file\rcat /data/append\rcd /data\rmkdir rel\recho relative > rel/file\rcat rel/file\rrm rel/file\rrm rel\rcd /\rls /data\rsync\r')"
