@@ -32,10 +32,12 @@ jobs:
           make test-host
 
       - name: Boot test
-        run: make test
+        run: |
+          make test
+          make test-uefi
 
       - name: Upload ISO
-        uses: https://code.forgejo.org/actions/upload-artifact@v4
+        uses: actions/upload-artifact@v3.2.2-node20
         with:
           name: zenku-os-iso
           path: build/os.iso
