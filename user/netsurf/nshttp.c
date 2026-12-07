@@ -166,6 +166,14 @@ static void ns_http_free(void *ctx)
     struct ns_http_fetch *h = (struct ns_http_fetch *)ctx;
 
     if (h) {
+        struct ns_http_fetch **pp = &g_http;
+
+        while (*pp && *pp != h) {
+            pp = &(*pp)->next;
+        }
+        if (*pp == h) {
+            *pp = h->next;
+        }
         if (h->url) {
             nsurl_unref(h->url);
         }
@@ -243,16 +251,31 @@ static void ns_http_do(struct ns_http_fetch *h)
 
 static void ns_http_poll(lwc_string *scheme)
 {
-    struct ns_http_fetch **pp = &g_http;
+    struct ns_http_fetch *pending = NULL;
 
     (void)scheme;
-    while (*pp) {
-        struct ns_http_fetch *h = *pp;
+
+    /* Detach every request first: fetch_send_callback() can free the context
+     * from inside ns_http_do(), and a completed context must never be left on
+     * this list (malloc reuses the block, which turned the list into a loop). */
+    while (g_http) {
+        struct ns_http_fetch *h = g_http;
+
+        g_http = h->next;
+        h->next = NULL;
         if (!h->done) {
             h->done = true;
-            ns_http_do(h);
+            h->next = pending;
+            pending = h;
         }
-        pp = &h->next;
+    }
+
+    while (pending) {
+        struct ns_http_fetch *h = pending;
+
+        pending = h->next;
+        h->next = NULL;
+        ns_http_do(h);
     }
 }
 

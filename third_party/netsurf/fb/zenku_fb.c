@@ -36,7 +36,10 @@ static bool translate(const struct zenku_win_event *ev, nsfb_event_t *out)
             return false;
         }
         out->type = NSFB_EVENT_KEY_DOWN;
-        out->value.keycode = (enum nsfb_key_code_e)ev->code;
+        /* The compositor sends Enter as '\n'; fbtk only acts on NSFB_KEY_RETURN. */
+        out->value.keycode = (ev->code == '\n' || ev->code == '\r')
+            ? NSFB_KEY_RETURN
+            : (enum nsfb_key_code_e)ev->code;
         return true;
     case ZENKU_WIN_EV_BUTTON:
         /* keycode and vector share a union; only the keycode may be set here.

@@ -292,6 +292,20 @@ fb_text_input_remove_caret_cb(fbtk_widget_t *widget)
 	}
 }
 
+/* Drop the whole content so the next edit starts fresh (the URL bar selects
+ * all on click, like a desktop browser). */
+static void
+text_clear(fbtk_widget_t *widget, plot_font_style_t *font_style)
+{
+	widget->u.text.select_all = false;
+	widget->u.text.len = 0;
+	widget->u.text.idx = 0;
+	if (widget->u.text.text != NULL) {
+		widget->u.text.text[0] = '\0';
+	}
+	fb_font_width(font_style, widget->u.text.text, 0, &widget->u.text.width);
+}
+
 /** Routine called when text events occour in writeable widget.
  *
  * @param widget The widget reciving input events.
@@ -347,6 +361,11 @@ text_input(fbtk_widget_t *widget, fbtk_callback_info *cbi)
 
 	switch (value) {
 	case NSFB_KEY_BACKSPACE:
+		if (widget->u.text.select_all) {
+			text_clear(widget, &font_style);
+			caret_moved = true;
+			break;
+		}
 		if (widget->u.text.idx <= 0)
 			break;
 		memmove(widget->u.text.text + widget->u.text.idx - 1,
@@ -363,6 +382,7 @@ text_input(fbtk_widget_t *widget, fbtk_callback_info *cbi)
 		break;
 
 	case NSFB_KEY_RETURN:
+		widget->u.text.select_all = false;
 		widget->u.text.enter(widget->u.text.pw, widget->u.text.text);
 		break;
 
@@ -429,6 +449,10 @@ text_input(fbtk_widget_t *widget, fbtk_callback_info *cbi)
 		break;
 
 	default:
+		if (widget->u.text.select_all) {
+			text_clear(widget, &font_style);
+			caret_moved = true;
+		}
 		if (modifier & FBTK_MOD_LCTRL || modifier & FBTK_MOD_RCTRL) {
 			/* CTRL pressed, don't enter any text */
 			if (value == NSFB_KEY_u) {
@@ -502,6 +526,7 @@ text_input_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
 			&idx,
 			&widget->u.text.idx_offset);
 	widget->u.text.idx = idx;
+	widget->u.text.select_all = true;
 	fbtk_set_caret(widget, true,
 			widget->u.text.idx_offset + border,
 			border,

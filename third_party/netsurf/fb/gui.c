@@ -1168,14 +1168,32 @@ fb_url_enter(void *pw, char *text)
 	struct browser_window *bw = pw;
 	nsurl *url;
 	nserror error;
+	char *target = text;
 
-	error = nsurl_create(text, &url);
+	/* Typed input without a scheme is a host name; assume https. */
+	if (strchr(text, ':') == NULL) {
+		size_t len = strlen(text);
+
+		target = malloc(len + SLEN("https://") + 1);
+		if (target != NULL) {
+			memcpy(target, "https://", SLEN("https://"));
+			memcpy(target + SLEN("https://"), text, len + 1);
+		} else {
+			target = text;
+		}
+	}
+
+	error = nsurl_create(target, &url);
 	if (error != NSERROR_OK) {
 		fb_warn_user("Errorcode:", messages_get_errorcode(error));
 	} else {
 		browser_window_navigate(bw, url, NULL, BW_NAVIGATE_HISTORY,
 				NULL, NULL, NULL);
 		nsurl_unref(url);
+	}
+
+	if (target != text) {
+		free(target);
 	}
 
 	return 0;
