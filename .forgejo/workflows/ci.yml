@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build and boot
+    # Codeberg's hosted runner limits: 4 CPUs, 8 GiB, 10 minutes per job.
+    runs-on: codeberg-medium
+    timeout-minutes: 10
+    steps:
+      - name: Check out sources
+        uses: https://code.forgejo.org/actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential nasm clang lld python3 xorriso e2fsprogs \
+            mtools dosfstools ovmf qemu-system-x86
+
+      - name: Build ISO
+        run: make -j"$(nproc)"
+
+      - name: Syntax, link, and host tests
+        run: |
+          make check
+          make check-link
+          make test-host
+
+      - name: Boot test
+        run: make test
+
+      - name: Upload ISO
+        uses: https://code.forgejo.org/actions/upload-artifact@v4
+        with:
+          name: zenku-os-iso
+          path: build/os.iso
