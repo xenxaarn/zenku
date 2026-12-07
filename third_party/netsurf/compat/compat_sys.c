@@ -251,7 +251,7 @@ int uname(struct utsname *buf)
     memset(buf, 0, sizeof(*buf));
     strcpy(buf->sysname, "Zenku");
     strcpy(buf->nodename, "zenku");
-    strcpy(buf->release, "0.1.0");
+    strcpy(buf->release, "0.6.0");
     strcpy(buf->version, "Thunder");
     strcpy(buf->machine, "x86_64");
     return 0;

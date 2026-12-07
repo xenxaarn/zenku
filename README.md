@@ -12,7 +12,7 @@ desktop. The kernel is codenamed **Thunder**.
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Architecture](https://img.shields.io/badge/arch-x86__64-lightgrey.svg)
 ![Firmware](https://img.shields.io/badge/firmware-BIOS%20%7C%20UEFI-blue.svg)
-![Release](https://img.shields.io/badge/release-v0.2.0-informational.svg)
+![Release](https://img.shields.io/badge/release-v0.6.0-informational.svg)
 
 ![Zenku running fetch, the shell, a pipeline, and ps](docs/screenshots/hero.png)
 
