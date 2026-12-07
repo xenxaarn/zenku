@@ -11,6 +11,7 @@
 
 #define AHCI_MAX_PORTS 4
 #define AHCI_SECTOR    512
+#define AHCI_BURST     (4096 / AHCI_SECTOR)
 
 #define HBA_CAP   0x00
 #define HBA_GHC   0x04
@@ -223,15 +224,22 @@ static int port_read(struct bdev *dev, uint64_t block, void *buf,
     struct ahci_port *p = dev->ctx;
     uint8_t *bounce = phys_to_virt(p->buf_phys);
     uint8_t *dst = buf;
+    uint32_t done = 0;
 
-    for (uint32_t i = 0; i < count; i++) {
+    while (done < count) {
         uint8_t fis[20];
+        uint32_t burst = count - done;
 
-        build_lba_fis(fis, ATA_CMD_READ_DMA_EXT, block + i, 1, p->lba48);
-        if (issue(p, fis, false, AHCI_SECTOR) != 0) {
+        if (burst > AHCI_BURST) {
+            burst = AHCI_BURST;
+        }
+        build_lba_fis(fis, ATA_CMD_READ_DMA_EXT, block + done, burst,
+                      p->lba48);
+        if (issue(p, fis, false, burst * AHCI_SECTOR) != 0) {
             return -EIO;
         }
-        memcpy(dst + i * AHCI_SECTOR, bounce, AHCI_SECTOR);
+        memcpy(dst + done * AHCI_SECTOR, bounce, burst * AHCI_SECTOR);
+        done += burst;
     }
     return 0;
 }
@@ -242,15 +250,22 @@ static int port_write(struct bdev *dev, uint64_t block, const void *buf,
     struct ahci_port *p = dev->ctx;
     uint8_t *bounce = phys_to_virt(p->buf_phys);
     const uint8_t *src = buf;
+    uint32_t done = 0;
 
-    for (uint32_t i = 0; i < count; i++) {
+    while (done < count) {
         uint8_t fis[20];
+        uint32_t burst = count - done;
 
-        memcpy(bounce, src + i * AHCI_SECTOR, AHCI_SECTOR);
-        build_lba_fis(fis, ATA_CMD_WRITE_DMA_EXT, block + i, 1, p->lba48);
-        if (issue(p, fis, true, AHCI_SECTOR) != 0) {
+        if (burst > AHCI_BURST) {
+            burst = AHCI_BURST;
+        }
+        memcpy(bounce, src + done * AHCI_SECTOR, burst * AHCI_SECTOR);
+        build_lba_fis(fis, ATA_CMD_WRITE_DMA_EXT, block + done, burst,
+                      p->lba48);
+        if (issue(p, fis, true, burst * AHCI_SECTOR) != 0) {
             return -EIO;
         }
+        done += burst;
     }
     return 0;
 }

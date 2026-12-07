@@ -167,14 +167,30 @@ uint64_t ext2_inode_size(const struct ext2_fs *fs,
 static int bmap_indirect(struct ext2_fs *fs, uint32_t block, uint32_t index,
                          uint32_t *out)
 {
+    int slot;
+
     if (block == 0) {
         *out = 0;
         return 0;
     }
-    if (read_fs_block(fs, block, fs->ind_buf) != 0) {
+
+    /* Large files repeat the same double-indirect block for hundreds of
+     * consecutive reads, so keep two indirect blocks cached. */
+    for (slot = 0; slot < 2; slot++) {
+        if ((fs->ind_cache_valid & (1u << slot)) &&
+            fs->ind_cache_block[slot] == block) {
+            *out = le32(fs->ind_cache_buf[slot] + (uint64_t)index * 4);
+            return 0;
+        }
+    }
+
+    slot = (fs->ind_cache_valid & 1) ? 1 : 0;
+    if (read_fs_block(fs, block, fs->ind_cache_buf[slot]) != 0) {
         return -1;
     }
-    *out = le32(fs->ind_buf + (uint64_t)index * 4);
+    fs->ind_cache_block[slot] = block;
+    fs->ind_cache_valid |= 1u << slot;
+    *out = le32(fs->ind_cache_buf[slot] + (uint64_t)index * 4);
     return 0;
 }
 
@@ -252,6 +268,42 @@ int64_t ext2_read(struct ext2_fs *fs, const struct ext2_inode *inode,
         if (chunk > len - done) {
             chunk = (uint32_t)(len - done);
         }
+
+        /* Full blocks: coalesce a run of physically contiguous blocks into one
+         * device read. Emulated disks charge an interrupt per 1 KiB block, so
+         * this is the difference between seconds and minutes for a large WAD. */
+        if (block_off == 0 && chunk == fs->block_size) {
+            uint32_t run = 1;
+            uint32_t ratio = fs->block_size / fs->dev_block_size;
+
+            if (ext2_bmap(fs, inode, position / fs->block_size,
+                          &physical) != 0) {
+                return -1;
+            }
+            if (physical != 0) {
+                while (run < 64 && len - done >= (uint64_t)(run + 1) *
+                                                  fs->block_size) {
+                    uint32_t next;
+
+                    if (ext2_bmap(fs, inode, position / fs->block_size + run,
+                                  &next) != 0 || next != physical + run) {
+                        break;
+                    }
+                    run++;
+                }
+                if ((uint64_t)physical + run > fs->blocks_count) {
+                    run = (uint32_t)(fs->blocks_count - physical);
+                }
+                if (run > 0 &&
+                    bdev_read(fs->dev, (uint64_t)physical * ratio,
+                              dst + done, run * ratio) == 0) {
+                    done += (uint64_t)run * fs->block_size;
+                    continue;
+                }
+                return -1;
+            }
+        }
+
         if (ext2_bmap(fs, inode, position / fs->block_size, &physical) != 0) {
             return -1;
         }

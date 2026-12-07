@@ -142,6 +142,9 @@ struct ext2_fs {
     struct ext2_group_desc groups[EXT2_MAX_GROUPS];
     uint8_t ind_buf[4096];
     uint8_t data_buf[4096];
+    uint32_t ind_cache_block[2];
+    uint8_t ind_cache_buf[2][4096];
+    unsigned int ind_cache_valid;
 };
 
 /* Mount the filesystem found on `dev`. Returns 0 on success. */
