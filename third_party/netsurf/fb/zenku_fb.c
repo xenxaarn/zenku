@@ -18,6 +18,7 @@
 #include <libnsfb.h>
 #include <libnsfb_event.h>
 #include <libnsfb_plot.h>
+#include <libnsfb_cursor.h>
 
 extern void nsfb_register_builtin_surfaces(void);
 
@@ -38,13 +39,14 @@ static bool translate(const struct zenku_win_event *ev, nsfb_event_t *out)
         out->value.keycode = (enum nsfb_key_code_e)ev->code;
         return true;
     case ZENKU_WIN_EV_BUTTON:
+        /* keycode and vector share a union; only the keycode may be set here.
+         * fbtk takes click coordinates from the surface cursor location, which
+         * zenku_nsfb_event updates before returning. */
         out->type = ev->value ? NSFB_EVENT_KEY_DOWN : NSFB_EVENT_KEY_UP;
         out->value.keycode = (ev->code == ZENKU_BTN_LEFT)
             ? NSFB_KEY_MOUSE_1
             : (ev->code == ZENKU_BTN_RIGHT ? NSFB_KEY_MOUSE_3
                                            : NSFB_KEY_MOUSE_2);
-        out->value.vector.x = ev->x;
-        out->value.vector.y = ev->y;
         return true;
     case ZENKU_WIN_EV_POINTER:
         out->type = NSFB_EVENT_MOVE_ABSOLUTE;
@@ -70,10 +72,19 @@ bool zenku_nsfb_event(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 {
     struct zenku_win_event ev;
 
-    (void)nsfb;
     for (;;) {
         if (gui_wait(&g_fbwin, &ev, timeout) != 0) {
             return false; /* timeout */
+        }
+        if (ev.type == ZENKU_WIN_EV_BUTTON) {
+            /* fbtk_click() resolves the target from the cursor location, not
+             * from the event, so move the surface cursor to the click point. */
+            nsfb_bbox_t loc;
+            loc.x0 = ev.x;
+            loc.y0 = ev.y;
+            loc.x1 = ev.x;
+            loc.y1 = ev.y;
+            nsfb_cursor_loc_set(nsfb, &loc);
         }
         if (translate(&ev, event)) {
             return true;
@@ -117,6 +128,9 @@ int zenku_nsfb_present(nsfb_t *nsfb, nsfb_bbox_t *box)
     }
     if (y1 > g_fbwin.height) {
         y1 = g_fbwin.height;
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        return 0;
     }
     for (int y = y0; y < y1; y++) {
         const unsigned int *row =
