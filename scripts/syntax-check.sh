@@ -193,6 +193,8 @@ for file in "${C_FILES[@]}"; do
             check_c user "$CC" "$USER_CFLAGS $NS_DOM_INC" "$file" ;;
         user/netsurf/*)
             check_c user "$CC" "$NS_FE_CFLAGS" "$file" ;;
+        user/doom/*)
+            check_c user "$CC" "$USER_CFLAGS -Ithird_party/doomgeneric" "$file" ;;
         user/*|libc/*) check_c user "$CC" "$USER_CFLAGS" "$file" ;;
         esac
     fi

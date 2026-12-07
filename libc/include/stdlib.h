@@ -15,6 +15,7 @@ void free(void *ptr);
 long atol(const char *s);
 int atoi(const char *s);
 int abs(int x);
+int system(const char *cmd);
 long labs(long x);
 long strtol(const char *s, char **end, int base);
 unsigned long strtoul(const char *s, char **end, int base);

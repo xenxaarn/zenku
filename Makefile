@@ -83,6 +83,7 @@ USER_PING_ELF    := $(BUILD)/user/ping.elf
 USER_WGET_ELF    := $(BUILD)/user/wget.elf
 USER_CURL_ELF    := $(BUILD)/user/curl.elf
 USER_INSTALL_BROWSER_ELF := $(BUILD)/user/install-browser.elf
+USER_INSTALL_DOOM_ELF := $(BUILD)/user/install-doom.elf
 USER_TCPTEST_ELF := $(BUILD)/user/tcptest.elf
 USER_BROWSE_ELF := $(BUILD)/user/browse.elf
 USER_FPUTEST_ELF := $(BUILD)/user/fputest.elf
@@ -100,6 +101,20 @@ USER_BIN_DIR    := $(BUILD)/user/bin
 BROWSER_PKG_DIR := $(BUILD)/pkg
 BROWSER_PKG     := $(BROWSER_PKG_DIR)/browser
 
+DOOM_DIR     := third_party/doomgeneric
+DOOM_SRCS    := $(filter-out $(DOOM_DIR)/i_allegromusic.c \
+                 $(DOOM_DIR)/i_allegrosound.c $(DOOM_DIR)/i_sdlmusic.c \
+                 $(DOOM_DIR)/i_sdlsound.c,$(wildcard $(DOOM_DIR)/*.c))
+DOOM_OBJS    := $(patsubst $(DOOM_DIR)/%.c,$(BUILD)/user/obj/$(DOOM_DIR)/%.o,$(DOOM_SRCS))
+DOOM_APP     := $(BUILD)/user/doom.elf
+DOOM_MATH    := $(BUILD)/user/obj/libc/src/math.o
+DOOM_PKG     := $(BUILD)/pkg/doom
+
+FREEDOOM_URL    := https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip
+FREEDOOM_SHA256 := 3f9b264f3e3ce503b4fb7f6bdcb1f419d93c7b546f4df3e874dd878db9688f59
+FREEDOOM_ZIP    := $(BUILD)/freedoom.zip
+FREEDOOM_WAD    := $(BUILD)/freedoom1.wad
+
 USER_LIBC_SRCS  := libc/src/string.c libc/src/stdlib.c libc/src/stdio.c \
                    libc/src/unistd.c libc/src/ctype.c libc/src/errno.c \
                    libc/src/time.c
@@ -115,7 +130,8 @@ WALLPAPER       := $(BUILD)/default.wall
 ICON_PNGS       := assets/icons/terminal.png assets/icons/files.png \
                    assets/icons/edit.png assets/icons/calc.png \
                    assets/icons/settings.png assets/icons/about.png \
-                   assets/icons/menu.png assets/icons/browser.png
+                   assets/icons/menu.png assets/icons/browser.png \
+                   assets/icons/doom.png
 ICONS           := $(BUILD)/zenku.icons
 
 STAGE3_OBJS := $(patsubst %.c,$(BUILD)/stage3/obj/%.o,$(STAGE3_CSRCS)) \
@@ -469,6 +485,11 @@ $(USER_INSTALL_BROWSER_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/use
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/install-browser.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
 
+$(USER_INSTALL_DOOM_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/install-doom.o $(USER_NET_OBJS) $(BEARSSL_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/install-doom.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
+
 $(USER_TCPTEST_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/tcptest.o user/user.ld $(USER_LIBC_OBJS)
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
@@ -555,13 +576,14 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
            $(USER_HEAD_ELF) $(USER_CLEAR_ELF) $(USER_PWD_ELF) \
            $(USER_POWEROFF_ELF) $(USER_MKDIR_ELF) $(USER_RM_ELF) \
            $(USER_TOUCH_ELF) $(USER_SYNC_ELF) $(USER_IPCTEST_ELF) \
-           $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_CURL_ELF) $(USER_INSTALL_BROWSER_ELF) $(USER_TCPTEST_ELF) \
+           $(USER_PING_ELF) $(USER_WGET_ELF) $(USER_CURL_ELF) $(USER_INSTALL_BROWSER_ELF) $(USER_INSTALL_DOOM_ELF) $(USER_TCPTEST_ELF) \
            $(USER_BROWSE_ELF) $(USER_FPUTEST_ELF) \
            $(USER_NSTEST_ELF) $(USER_MEMTEST_ELF) \
            $(USER_WM_ELF) $(USER_TERM_ELF) $(USER_ABOUT_ELF) \
            $(USER_FILES_ELF) $(USER_EDIT_ELF) $(USER_CALC_ELF) \
            $(USER_SETTINGS_ELF) \
-           $(WALLPAPER) $(ICONS) $(BROWSER_PKG) scripts/mkrootfs.sh | $(BUILD)/dirs
+           $(WALLPAPER) $(ICONS) $(BROWSER_PKG) $(DOOM_PKG) \
+           scripts/mkrootfs.sh | $(BUILD)/dirs
 	@rm -rf $(USER_BIN_DIR)
 	@mkdir -p $(USER_BIN_DIR)
 	cp $(USER_ECHO_ELF) $(USER_BIN_DIR)/echo
@@ -586,6 +608,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 	cp $(USER_WGET_ELF) $(USER_BIN_DIR)/wget
 	cp $(USER_CURL_ELF) $(USER_BIN_DIR)/curl
 	cp $(USER_INSTALL_BROWSER_ELF) $(USER_BIN_DIR)/install-browser
+	cp $(USER_INSTALL_DOOM_ELF) $(USER_BIN_DIR)/install-doom
 	cp $(USER_TCPTEST_ELF) $(USER_BIN_DIR)/tcptest
 	cp $(USER_BROWSE_ELF) $(USER_BIN_DIR)/browse
 	cp $(USER_FPUTEST_ELF) $(USER_BIN_DIR)/fputest
@@ -602,7 +625,7 @@ $(ROOTFS): $(KERNEL_ELF) $(USER_INIT_ELF) $(USER_ECHO_ELF) $(USER_SH_ELF) \
 		$(STRIP) --strip-debug "$$f" 2>/dev/null || true; \
 	done
 	scripts/mkrootfs.sh $(KERNEL_ELF) $@ 12 $(USER_INIT_ELF) $(USER_BIN_DIR) \
-		$(WALLPAPER) $(ICONS) $(BROWSER_PKG)
+		$(WALLPAPER) $(ICONS) $(BROWSER_PKG) $(DOOM_PKG)
 
 $(ROOTFS_TEST): $(KERNEL_TEST_ELF) scripts/mkrootfs.sh | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
@@ -682,6 +705,49 @@ test-mem: $(ISO)
 
 test-install: $(ISO) browser-pkg
 	QEMU=$(QEMU) scripts/run-install-test.sh $(ISO)
+
+# ---------------------------------------------------------------------------
+# Doom (doomgeneric). The ISO carries the engine at /pkg/doom; `install-doom`
+# copies it into /data and adds a dock entry. The Freedoom WAD stays out of
+# the image and is downloaded on install (or fetched with `make freedoom-wad`).
+# ---------------------------------------------------------------------------
+$(BUILD)/user/obj/$(DOOM_DIR)/%.o: $(DOOM_DIR)/%.c | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) -O2 -I$(DOOM_DIR) -c -o $@ $<
+
+$(BUILD)/user/obj/user/doom/dg_zenku.o: user/doom/dg_zenku.c | $(BUILD)/dirs
+	@mkdir -p $(dir $@)
+	$(CC) $(USER_CFLAGS) -O2 -I$(DOOM_DIR) -c -o $@ $<
+
+$(DOOM_APP): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/doom/dg_zenku.o \
+             $(DOOM_OBJS) $(DOOM_MATH) $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
+	@mkdir -p $(dir $@)
+	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
+		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/doom/dg_zenku.o \
+		$(DOOM_OBJS) $(DOOM_MATH) $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
+
+$(FREEDOOM_WAD): | $(BUILD)/dirs
+	@mkdir -p $(BUILD)
+	curl -fsSL -o $(FREEDOOM_ZIP) $(FREEDOOM_URL)
+	printf '%s  %s\n' $(FREEDOOM_SHA256) $(FREEDOOM_ZIP) | sha256sum -c -
+	rm -rf $(BUILD)/freedoom-extract
+	python3 -m zipfile -e $(FREEDOOM_ZIP) $(BUILD)/freedoom-extract
+	mv $(BUILD)/freedoom-extract/freedoom-0.13.0/freedoom1.wad $@
+	rm -rf $(FREEDOOM_ZIP) $(BUILD)/freedoom-extract
+
+$(DOOM_PKG): $(DOOM_APP) | $(BUILD)/dirs
+	@mkdir -p $(BUILD)/pkg
+	@rm -rf $@
+	cp $< $@
+	$(STRIP) --strip-debug $@ 2>/dev/null || true
+
+doom-pkg: $(DOOM_PKG)
+
+doom: $(DOOM_APP)
+
+freedoom-wad: $(FREEDOOM_WAD)
+
+.PHONY: doom doom-pkg freedoom-wad
 
 # ---------------------------------------------------------------------------
 # Browser package. The ISO carries this package at /pkg/browser, so a bare

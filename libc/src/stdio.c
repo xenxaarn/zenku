@@ -828,3 +828,42 @@ int fscanf(FILE *stream, const char *fmt, ...)
     va_end(ap);
     return n;
 }
+
+int remove(const char *path)
+{
+    if (sys_unlink(path) == 0) {
+        return 0;
+    }
+    return sys_rmdir(path) == 0 ? 0 : -1;
+}
+
+int rename(const char *old_path, const char *new_path)
+{
+    char buf[512];
+    long in;
+    long out;
+    long n;
+
+    in = sys_open(old_path, O_RDONLY);
+    if (in < 0) {
+        return -1;
+    }
+    out = sys_open(new_path, O_WRONLY | O_CREAT | O_TRUNC);
+    if (out < 0) {
+        sys_close((int)in);
+        return -1;
+    }
+    while ((n = sys_read((int)in, buf, sizeof(buf))) > 0) {
+        if (sys_write((int)out, buf, (size_t)n) != n) {
+            n = -1;
+            break;
+        }
+    }
+    sys_close((int)in);
+    sys_close((int)out);
+    if (n < 0) {
+        return -1;
+    }
+    sys_unlink(old_path);
+    return 0;
+}

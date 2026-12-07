@@ -588,6 +588,9 @@ static int icon_for_name(const char *name)
     if (strcmp(name, "browser") == 0) {
         return 7; /* browser.png in the icon pack */
     }
+    if (strcmp(name, "doom") == 0) {
+        return 8; /* doom.png in the icon pack */
+    }
     return ICON_MENU;
 }
 
@@ -2479,6 +2482,25 @@ static const char g_map_shift[128] = {
     [0x37] = '*', [0x39] = ' ',
 };
 
+static struct wm_window *focused_window(void)
+{
+    for (int i = 0; i < WM_MAX_WINDOWS; i++) {
+        if (g_windows[i].used && g_windows[i].focused) {
+            return &g_windows[i];
+        }
+    }
+    return 0;
+}
+
+static void send_focus_key(unsigned int code)
+{
+    struct wm_window *w = focused_window();
+
+    if (w) {
+        send_event(w, ZENKU_WIN_EV_KEY, 0, 0, code, 1);
+    }
+}
+
 static void key_event(unsigned int scancode)
 {
     unsigned int code = scancode & 0x7F;
@@ -2486,12 +2508,33 @@ static void key_event(unsigned int scancode)
     char ch = 0;
     struct wm_window *target = 0;
 
-    if (g_extended) {
-        g_extended = 0;
-        return;
-    }
     if (code == 0xE0) {
         g_extended = 1;
+        return;
+    }
+    if (g_extended) {
+        g_extended = 0;
+        if (!released) {
+            switch (code) {
+            case 0x48:
+                send_focus_key(ZENKU_KEY_UP);
+                break;
+            case 0x50:
+                send_focus_key(ZENKU_KEY_DOWN);
+                break;
+            case 0x4B:
+                send_focus_key(ZENKU_KEY_LEFT);
+                break;
+            case 0x4D:
+                send_focus_key(ZENKU_KEY_RIGHT);
+                break;
+            case 0x1D:
+                send_focus_key(ZENKU_KEY_CTRL);
+                break;
+            default:
+                break;
+            }
+        }
         return;
     }
     if (code == 0x2A || code == 0x36) {
@@ -2500,6 +2543,9 @@ static void key_event(unsigned int scancode)
     }
     if (code == 0x1D) {
         g_ctrl = !released;
+        if (!released) {
+            send_focus_key(ZENKU_KEY_CTRL);
+        }
         return;
     }
     if (code == 0x38) {
@@ -2517,6 +2563,22 @@ static void key_event(unsigned int scancode)
     }
 
     (void)g_alt;
+    switch (code) {
+    case 0x48:
+        send_focus_key(ZENKU_KEY_UP);
+        return;
+    case 0x50:
+        send_focus_key(ZENKU_KEY_DOWN);
+        return;
+    case 0x4B:
+        send_focus_key(ZENKU_KEY_LEFT);
+        return;
+    case 0x4D:
+        send_focus_key(ZENKU_KEY_RIGHT);
+        return;
+    default:
+        break;
+    }
     ch = g_shift ? g_map_shift[code] : g_map_base[code];
     if (!ch) {
         return;

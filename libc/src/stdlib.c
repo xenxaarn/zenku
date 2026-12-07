@@ -80,6 +80,14 @@ static struct block *heap_extend(size_t size)
         return 0;
     }
 
+    /* brk only reserves the address range; touch each page so the pages are
+     * present. Kernel reads into a fresh heap buffer are range-checked and
+     * would otherwise fail with EFAULT. */
+    for (unsigned char *p = g_brk; p < want; p += 4096) {
+        *p = 0;
+    }
+    *(want - 1) = 0;
+
     b = (struct block *)g_brk;
     b->size = chunk - BLOCK_HDR;
     b->free = 1;
@@ -482,4 +490,60 @@ void exit(int status)
 void abort(void)
 {
     exit(134);
+}
+
+int system(const char *cmd)
+{
+    (void)cmd;
+    return -1;
+}
+
+double atof(const char *s)
+{
+    double v = 0;
+    int sign = 1;
+    int frac = 0;
+    double scale = 0.1;
+    int exp = 0;
+    int esign = 1;
+
+    while (*s == ' ' || *s == '\t' || *s == '\n') {
+        s++;
+    }
+    if (*s == '-') {
+        sign = -1;
+        s++;
+    } else if (*s == '+') {
+        s++;
+    }
+    while (*s >= '0' && *s <= '9') {
+        v = v * 10 + (*s - '0');
+        s++;
+    }
+    if (*s == '.') {
+        s++;
+        while (*s >= '0' && *s <= '9') {
+            v += (*s - '0') * scale;
+            scale *= 0.1;
+            s++;
+        }
+    }
+    if (*s == 'e' || *s == 'E') {
+        s++;
+        if (*s == '-') {
+            esign = -1;
+            s++;
+        } else if (*s == '+') {
+            s++;
+        }
+        while (*s >= '0' && *s <= '9') {
+            exp = exp * 10 + (*s - '0');
+            s++;
+        }
+    }
+    while (exp-- > 0) {
+        v = esign > 0 ? v * 10 : v / 10;
+    }
+    (void)frac;
+    return sign * v;
 }

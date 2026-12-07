@@ -3,7 +3,7 @@
 
 #define OS_NAME          "Zenku"
 #define OS_CODENAME      "Thunder"
-#define OS_VERSION       "0.6.0"
+#define OS_VERSION       "0.7.0"
 #define OS_VERSION_MAJOR 0
 #define OS_VERSION_MINOR 6
 #define OS_VERSION_PATCH 0

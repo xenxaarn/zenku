@@ -77,18 +77,6 @@ char *getenv(const char *name)
     return NULL;
 }
 
-int remove(const char *path)
-{
-    return (int)sys_unlink(path);
-}
-
-int rename(const char *oldpath, const char *newpath)
-{
-    (void)oldpath;
-    (void)newpath;
-    return -1;
-}
-
 int truncate(const char *path, off_t length)
 {
     return (int)sys_truncate(path, (unsigned long)length);
@@ -99,11 +87,6 @@ int ftruncate(int fd, off_t length)
     (void)fd;
     (void)length;
     return -1;
-}
-
-int mkdir(const char *path, mode_t mode)
-{
-    return (int)sys_mkdir(path, (unsigned int)mode);
 }
 
 int rmdir(const char *path)

@@ -102,3 +102,9 @@ void yield(void)
 {
     sys_yield();
 }
+
+int mkdir(const char *path, unsigned int mode)
+{
+    (void)mode;
+    return (int)sys_mkdir(path, 0755);
+}

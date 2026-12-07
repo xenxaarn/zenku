@@ -117,6 +117,13 @@ struct zenku_timespec {
 #define ZENKU_WIN_EV_CLOSE     7
 #define ZENKU_WIN_EV_THEME     8
 
+/* Non-printable keys are delivered in ev.code above the ASCII range. */
+#define ZENKU_KEY_UP           0xE0
+#define ZENKU_KEY_DOWN         0xE1
+#define ZENKU_KEY_LEFT         0xE2
+#define ZENKU_KEY_RIGHT        0xE3
+#define ZENKU_KEY_CTRL         0xE4
+
 /* Window flags (reserved for future use). */
 #define ZENKU_WIN_FIXED 0x0001
 

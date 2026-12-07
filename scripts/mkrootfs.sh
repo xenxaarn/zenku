@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the read-only ext2 root filesystem embedded in the ISO.
 #
-#   mkrootfs.sh <kernel.elf> <out.ext2> [size-mib] [init.elf] [bin-dir] [wall] [icons] [pkg]
+#   mkrootfs.sh <kernel.elf> <out.ext2> [size-mib] [init.elf] [bin-dir] [wall] [icons] [pkg] [pkg2]
 #
 # The image is populated from a staging directory, so it contains /kernel and
 # a short README. Keep the feature set small: the Zenku ext2 reader supports
@@ -16,6 +16,7 @@ BINDIR=${5:-}
 WALL=${6:-}
 ICONS=${7:-}
 PKG=${8:-}
+PKG2=${9:-}
 MKE2FS=${MKE2FS:-mke2fs}
 
 [ -f "$KERNEL" ] || { echo "mkrootfs: missing kernel: $KERNEL" >&2; exit 1; }
@@ -58,6 +59,12 @@ if [ -n "$PKG" ]; then
     mkdir -p "$STAGE/pkg"
     cp "$PKG" "$STAGE/pkg/browser"
     chmod 755 "$STAGE/pkg/browser"
+fi
+if [ -n "$PKG2" ]; then
+    [ -f "$PKG2" ] || { echo "mkrootfs: missing package: $PKG2" >&2; exit 1; }
+    mkdir -p "$STAGE/pkg"
+    cp "$PKG2" "$STAGE/pkg/$(basename "$PKG2")"
+    chmod 755 "$STAGE/pkg/$(basename "$PKG2")"
 fi
 if [ -n "$ICONS" ]; then
     [ -f "$ICONS" ] || { echo "mkrootfs: missing icon pack: $ICONS" >&2; exit 1; }

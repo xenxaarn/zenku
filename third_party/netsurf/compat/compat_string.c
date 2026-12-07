@@ -15,11 +15,6 @@
 /* Note: strndup, strcasestr, strchrnul and realpath are provided by NetSurf's
  * own utils/utils.c (they are compiled in when HAVE_STRNDUP etc. are off). */
 
-double atof(const char *s)
-{
-    return strtod(s, NULL);
-}
-
 int isascii(int c)
 {
     return (unsigned)c < 128;

@@ -12,9 +12,9 @@ desktop. The kernel is codenamed **Thunder**.
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Architecture](https://img.shields.io/badge/arch-x86__64-lightgrey.svg)
 ![Firmware](https://img.shields.io/badge/firmware-BIOS%20%7C%20UEFI-blue.svg)
-![Release](https://img.shields.io/badge/release-v0.6.0-informational.svg)
+![Release](https://img.shields.io/badge/release-v0.7.0-informational.svg)
 
-![Zenku running fetch, the shell, a pipeline, and ps](docs/screenshots/hero.png)
+![Zenku running Doom](docs/screenshots/doom.png)
 
 ## Overview
 
@@ -38,15 +38,10 @@ The result boots from one `build/os.iso` image on either firmware path.
 | **Storage** | Read-only ext2 root plus a writable ext2 volume at `/data`, discovered through PCI/AHCI or legacy PATA, with MBR/GPT parsing, a POSIX-style VFS, devfs, and 4 KiB pipes with `EAGAIN`, `EPIPE`, and EOF. |
 | **Userland** | Freestanding libc, shared `crt0`, `/init`, `/bin/sh` with pipelines and `>`/`>>` redirection, coreutils including `mkdir`, `rm`, `touch`, `sync`, and `poweroff`, plus a shared GUI toolkit (`libgui`). |
 | **Desktop** | Userland compositor `wm`, started automatically at boot, with an icon launcher, a dock that pins the core apps, and a clock; core apps (`term`, `files`, `edit`, `calc`, `settings`, `about`); neutral dark/light themes, wallpaper, drag/resize/close chrome, and a 60 Hz dirty-rect blit path that repaints only a moved window's area. The kernel draws only a minimal boot splash and a boot console that stays reachable over serial. |
+| **Games** | A Doom port built on `doomgeneric`, installed on demand with `install-doom`; the engine ships in the image and the Freedoom WAD downloads to `/data`. |
 | **IPC** | Named shared-memory objects, a window request/event protocol over inherited pipes, `/dev/input` event queues with `poll`, pseudo-terminals for `term`, `ioctl`, and `clock_gettime`. |
 | **Firmware** | ACPI RSDP/FADT discovery on both paths; S5 poweroff with FADT, 8042, and PCI reset fallbacks. |
 | **Verification** | Native string/ext2/writer tests plus BIOS, UEFI, fault, input, serial, filesystem, storage-persistence, syscall, process, shell, and desktop QEMU suites. |
-
-## Screenshots
-
-| Interactive shell | Scheduler and processes | ext2 and devfs |
-|:---:|:---:|:---:|
-| ![Zenku shell](docs/screenshots/shell.png) | ![Process scheduling](docs/screenshots/scheduler.png) | ![Filesystem and devices](docs/screenshots/filesystem.png) |
 
 ## Architecture
 
@@ -237,7 +232,7 @@ pseudo-terminal shell), **Files** (directory browser: Enter opens a file in the
 editor, Ctrl+D deletes, Ctrl+N makes a folder), **Text Editor** (`edit`, Ctrl+S
 saves through the VFS), **Calculator**, **Settings** (theme picker plus system
 summary), and **About Zenku** — plus a theme toggle, with a type-to-search
-field. The dock pins all six apps: clicking an icon launches it, or focuses
+field. The dock pins the core apps: clicking an icon launches it, or focuses
 (or un-minimizes) it if it is already open, and an open app shows a highlighted
 slot. Icons are packed from the Fluent icon theme at build time (see
 `third_party/fluent-icons/`).
@@ -252,6 +247,24 @@ the neutral dark and light palettes (persisted to `/data/.zenku-theme` when a
 data volume is present); every connected client repaints from the same
 palette. The kernel stops drawing its own cursor and console once `wm` owns
 the framebuffer.
+
+### Doom
+
+Zenku runs Doom through a host layer for `doomgeneric`. The engine is bundled
+in the ISO at `/pkg/doom`; run `install-doom` to copy it into `/data`, add a
+**Doom** icon to the dock, and fetch the Freedoom WAD:
+
+```sh
+install-doom                              # fetch the release WAD automatically
+install-doom http://host/freedoom1.wad    # or download a raw .wad
+```
+
+Installs live on the persistent `/data` volume, so the app and its WAD are
+still there after a reboot.
+
+Doom renders at 640x400 in a normal compositor window. Arrows move and turn,
+`Ctrl` fires, `Space` opens doors and flips switches, and `Enter`/`Esc` drive
+the menus.
 
 ## Repository layout
 
