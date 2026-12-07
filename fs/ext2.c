@@ -99,7 +99,7 @@ int ext2_mount(struct ext2_fs *fs, struct bdev *dev)
     for (uint32_t i = 0; i < fs->group_count; i++) {
         uint64_t gd_block = (uint64_t)fs->first_data_block + 1 +
                             i / per_block;
-        uint8_t gdt[1024];
+        uint8_t gdt[4096]; /* must hold the largest supported fs block */
 
         if (read_fs_block(fs, gd_block, gdt) != 0) {
             return -1;
