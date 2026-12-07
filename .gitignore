@@ -23,6 +23,8 @@ core.*
 vgcore.*
 # ...but the vendored NetSurf core is source, not a coredump
 !third_party/netsurf/core/
+!third_party/netsurf/libdom/include/dom/core/
+!third_party/netsurf/libdom/src/core/
 
 # Python tooling
 __pycache__/
