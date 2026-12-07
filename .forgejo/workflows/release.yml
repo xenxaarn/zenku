@@ -62,23 +62,22 @@ jobs:
           ISO: $file
           sha256: $sum"
 
-          payload=$(python3 -c 'import json,sys
-          print(json.dumps({"tag_name": sys.argv[1], "name": "Zenku " + sys.argv[1], "body": sys.argv[2]}))' "$tag" "$body")
+          payload=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": "Zenku " + sys.argv[1], "body": sys.argv[2]}))' "$tag" "$body")
 
-          id=$(curl -sS -H "Authorization: token $token" \
-                 "$api/repos/$repo/releases/tags/$tag" 2>/dev/null |
-               python3 -c 'import json,sys
-          try:
-              print(json.load(sys.stdin).get("id", ""))
-          except Exception:
-              print("")' || true)
+          echo "release api=$api repo=$repo tag=$tag token_len=${#token}"
+
+          resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: token $token" \
+                      "$api/repos/$repo/releases/tags/$tag" || true)
+          echo "GET release: $resp"
+          id=$(printf '%s' "$resp" | head -n -1 | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)
 
           if [ -z "$id" ]; then
-            id=$(curl -sS -X POST -H "Authorization: token $token" \
-                     -H 'Content-Type: application/json' -d "$payload" \
-                     "$api/repos/$repo/releases" |
-                 python3 -c 'import json,sys
-          print(json.load(sys.stdin).get("id", ""))')
+            resp=$(curl -sS -w '\n%{http_code}' -X POST \
+                        -H "Authorization: token $token" \
+                        -H 'Content-Type: application/json' -d "$payload" \
+                        "$api/repos/$repo/releases" || true)
+            echo "POST release: $resp"
+            id=$(printf '%s' "$resp" | head -n -1 | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)
           fi
           if [ -z "$id" ]; then
             echo "release creation failed for $tag" >&2
@@ -88,8 +87,7 @@ jobs:
           # Replace an ISO left over from an earlier attempt.
           existing=$(curl -sS -H "Authorization: token $token" \
                        "$api/repos/$repo/releases/$id/assets" |
-                     python3 -c 'import json,sys
-          print(" ".join(str(a["id"]) for a in json.load(sys.stdin) if a.get("name") == sys.argv[1]))' "$file")
+                     python3 -c 'import json,sys; print(" ".join(str(a["id"]) for a in json.load(sys.stdin) if a.get("name") == sys.argv[1]))' "$file")
           for aid in $existing; do
             curl -sS -X DELETE -H "Authorization: token $token" \
                  "$api/repos/$repo/releases/$id/assets/$aid" >/dev/null
