@@ -54,7 +54,7 @@
 %define DISK_CHUNK_BYTES        0x10000         ; 64 KiB per BIOS transfer
 
 %define EXT2_ADDR               0x04000000
-%define EXT2_MAX_BYTES          0x02000000      ; 32 MiB
+%define EXT2_MAX_BYTES          0x04000000      ; 64 MiB (embedded rootfs)
 
 %define STAGE2_STACK_TOP        0x1F000
 

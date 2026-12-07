@@ -114,7 +114,12 @@ UTM SE has no hardware virtualization, so it boots through the UEFI/GOP path and
 runs slowly — allow a few minutes. By default UTM SE disables the PS/2 controller
 and routes input over USB, which the kernel does not support yet, so enable
 **VM settings → QEMU → Tweaks → Force PS/2 controller** to use the PS/2 keyboard
-and mouse. The kernel mirrors its early boot stages to the framebuffer, so a
+and mouse.
+
+The ISO alone has no persistent disk: `/data` falls back to the embedded 48 MiB
+RAM root filesystem, so `install-doom`/`install-browser` work for the current
+boot but are lost on restart. To keep them, attach a second ext2 disk labelled
+`ZENKU_DATA` (64 MiB is enough); `make run` creates one automatically. The kernel mirrors its early boot stages to the framebuffer, so a
 stalled boot shows the last `K:` marker on screen even though COM1 is not
 visible.
 
@@ -210,6 +215,8 @@ storage:
   read-only feature.
 - An unlabeled ext2 volume is still mounted at `/data`, but read-only. Zenku
   never formats a disk automatically.
+- With no disk at all, `/data` is a directory on the 48 MiB RAM root filesystem.
+  Large installs fit, but they do not survive a reboot.
 - Writes are write-through: data blocks, inode and bitmap metadata, and the
   superblock are updated in order and followed by a device flush. There is no
   journal, so a power loss can leave a partially updated filesystem.

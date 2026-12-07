@@ -16,7 +16,7 @@ jobs:
     name: Build and publish ISO
     # Codeberg's hosted runner limits: 4 CPUs, 8 GiB, 10 minutes per job.
     runs-on: codeberg-medium
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Check out sources
         uses: https://code.forgejo.org/actions/checkout@v4
