@@ -19,7 +19,8 @@
 
 #define BROWSER_DST     "/data/pkg/browser"
 #define BROWSER_BUNDLED "/pkg/browser"
-#define MANIFEST_PATH   "/data/apps.d/browser.app"
+#define MANIFEST_DATA   "/data/apps.d/browser.app"
+#define MANIFEST_ETC    "/etc/apps.d/browser.app"
 
 static int write_all(int fd, const char *buf, long len)
 {
@@ -46,11 +47,27 @@ static int write_all(int fd, const char *buf, long len)
     return 0;
 }
 
+static int write_manifest_at(const char *path, const char *text, int length)
+{
+    int fd = (int)sys_open(path, O_WRONLY | O_CREAT | O_TRUNC);
+
+    if (fd < 0) {
+        return fd;
+    }
+    if (write_all(fd, text, length) != 0) {
+        sys_close(fd);
+        sys_unlink(path);
+        return -EIO;
+    }
+    sys_close(fd);
+    return 0;
+}
+
 static int write_manifest(const char *exec)
 {
     char text[128];
     int length;
-    int fd;
+    int rc;
 
     length = snprintf(text, sizeof(text),
                       "name=Browser\n"
@@ -61,16 +78,16 @@ static int write_manifest(const char *exec)
     if (length < 0 || length >= (int)sizeof(text)) {
         return -1;
     }
-    fd = (int)sys_open(MANIFEST_PATH, O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd < 0) {
-        return -1;
+
+    /* Prefer the persistent data volume, but always leave a manifest the
+     * compositor can find: the RAM root filesystem is a valid fallback. */
+    sys_mkdir("/data/apps.d", 0755);
+    rc = write_manifest_at(MANIFEST_DATA, text, length);
+    if (rc == 0) {
+        return 0;
     }
-    if (write_all(fd, text, length) != 0) {
-        sys_close(fd);
-        return -1;
-    }
-    sys_close(fd);
-    return 0;
+    sys_mkdir("/etc/apps.d", 0755);
+    return write_manifest_at(MANIFEST_ETC, text, length) == 0 ? 0 : -1;
 }
 
 static int install_bundled(void)
@@ -95,8 +112,8 @@ static int install_bundled(void)
     sys_unlink(BROWSER_DST);
     fd = (int)sys_open(BROWSER_DST, O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) {
-        printf("install-browser: %s is not writable; using %s\n",
-               BROWSER_DST, BROWSER_BUNDLED);
+        printf("install-browser: %s is not writable (%d); using %s\n",
+               BROWSER_DST, fd, BROWSER_BUNDLED);
         sys_close(src);
         rc = -1;
     } else {

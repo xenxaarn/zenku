@@ -648,7 +648,7 @@ static void parse_app_file(const char *path)
     }
 }
 
-static void load_installed_apps(void)
+static void load_apps_dir(const char *dir)
 {
     struct zenku_dirent de;
 
@@ -656,7 +656,7 @@ static void load_installed_apps(void)
         char path[300];
         size_t len;
 
-        if (sys_readdir("/data/apps.d", i, &de) != 0) {
+        if (sys_readdir(dir, i, &de) != 0) {
             break;
         }
         if (de.name_len == 0 || strcmp(de.name, ".") == 0 ||
@@ -667,9 +667,17 @@ static void load_installed_apps(void)
         if (len < 4 || strcmp(de.name + len - 4, ".app") != 0) {
             continue;
         }
-        snprintf(path, sizeof(path), "/data/apps.d/%s", de.name);
+        snprintf(path, sizeof(path), "%s/%s", dir, de.name);
         parse_app_file(path);
     }
+}
+
+static void load_installed_apps(void)
+{
+    /* /data persists when a data disk is present; /etc is the writable RAM
+     * root filesystem, used when /data is unavailable or read-only. */
+    load_apps_dir("/data/apps.d");
+    load_apps_dir("/etc/apps.d");
 }
 
 static void apps_init(void)
