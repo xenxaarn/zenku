@@ -79,5 +79,5 @@ BEARSSL_CFLAGS := \
 # QEMU
 QEMU_MEMORY   ?= 2G
 QEMU_COMMON   := -m $(QEMU_MEMORY) -machine pc -vga std -no-reboot -no-shutdown \
-                 -device e1000 -netdev user,id=net0
+                 -device e1000,netdev=net0 -netdev user,id=net0
 QEMU_FLAGS    ?=
