@@ -6,6 +6,13 @@
 
 #define GUI_CONNECT_TIMEOUT 3000
 
+static int g_expand_buffer = 1;
+
+void gui_set_buffer_expansion(int enabled)
+{
+    g_expand_buffer = enabled;
+}
+
 static int write_all(int fd, const void *buf, size_t len)
 {
     const char *p = buf;
@@ -108,7 +115,7 @@ int gui_connect(struct gui_window *win, int buf_w, int buf_h,
 
     /* Allocate the shared buffer at least as large as the screen so the
      * compositor can maximize the window later without remapping it. */
-    {
+    if (g_expand_buffer) {
         struct zenku_fb_info fb;
         long fb_fd = sys_open("/dev/fb0", O_RDONLY);
 

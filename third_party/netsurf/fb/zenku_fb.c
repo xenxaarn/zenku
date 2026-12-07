@@ -138,6 +138,9 @@ int main(long argc, char **argv)
     int width = 820;
     int height = 620;
 
+    /* libnsfb's RAM surface cannot be resized safely here, so keep this
+     * window at its native size instead of letting the compositor grow it. */
+    gui_set_buffer_expansion(0);
     if (gui_connect(&g_fbwin, width, height, width, height, 0, "Browser")
         != 0) {
         printf("netsurf: no compositor; run from the desktop\n");

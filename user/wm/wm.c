@@ -1601,21 +1601,28 @@ static void toggle_maximize(struct wm_window *w)
     if (!w->maximized) {
         int sw = (int)g_scr.info.width;
         int sh = (int)g_scr.info.height;
+        int nw = sw - WM_BORDER * 2;
+        int nh = sh - WM_PANEL_H - WM_TITLE_H - WM_BORDER;
 
+        if (nw > w->buf_w) {
+            nw = w->buf_w;
+        }
+        if (nh > w->buf_h) {
+            nh = w->buf_h;
+        }
+        /* A client whose buffer is already its window size cannot grow; do
+         * not pretend to maximize by moving it to the corner. */
+        if (nw <= w->w && nh <= w->h) {
+            return;
+        }
         w->rx = w->x;
         w->ry = w->y;
         w->rw = w->w;
         w->rh = w->h;
         w->x = WM_BORDER;
         w->y = WM_TITLE_H;
-        w->w = sw - WM_BORDER * 2;
-        w->h = sh - WM_PANEL_H - WM_TITLE_H - WM_BORDER;
-        if (w->w > w->buf_w) {
-            w->w = w->buf_w;
-        }
-        if (w->h > w->buf_h) {
-            w->h = w->buf_h;
-        }
+        w->w = nw;
+        w->h = nh;
         w->maximized = true;
     } else {
         w->x = w->rx;

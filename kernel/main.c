@@ -356,6 +356,11 @@ void kmain(struct boot_info *bi)
         /* The kernel console stays reachable over serial, and 'stop' returns
          * the screen to it. */
         if (fb_ready()) {
+            /* Resolve DHCP and the gateway before taking the screen. The
+             * kernel is not preemptible here, so doing this after the
+             * compositor starts would freeze the pointer; doing it lazily
+             * leaves the first network fetch without a gateway MAC. */
+            net_bringup();
             early_puts("K: wm\n");
             int rc = process_run("/bin/wm");
 

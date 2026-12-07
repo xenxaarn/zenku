@@ -45,6 +45,9 @@ struct gui_window {
 
 /* Connect to the compositor: create the shared buffer, send CREATE, and wait
  * for the initial CONFIGURE event. Returns 0 on success. */
+/* Allow the compositor to grow this client to full screen. */
+void gui_set_buffer_expansion(int enabled);
+
 int gui_connect(struct gui_window *win, int buf_w, int buf_h,
                 int want_w, int want_h, unsigned int flags,
                 const char *title);

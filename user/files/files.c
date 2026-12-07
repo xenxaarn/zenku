@@ -372,10 +372,10 @@ int main(long argc, char **argv)
             }
             break;
         case ZENKU_WIN_EV_CONFIGURE:
-            if ((int)ev.code > 0 && (int)ev.code <= FILES_BUF_W) {
+            if ((int)ev.code > 0) {
                 win.width = (int)ev.code;
             }
-            if (ev.value > 0 && ev.value <= FILES_BUF_H) {
+            if (ev.value > 0) {
                 win.height = ev.value;
             }
             dirty = 1;
