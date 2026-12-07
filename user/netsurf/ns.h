@@ -38,10 +38,6 @@ extern struct gui_clipboard_table *ns_clipboard_table;
 extern struct gui_download_table *ns_download_table;
 extern struct gui_search_table *ns_search_table;
 
-/* Scheduler (nsschedule.c) */
-nserror ns_schedule(int t, void (*callback)(void *p), void *p);
-int ns_schedule_run(void);
-
 /* Synchronous HTTP(S) helper (nsnet.c). Returns 0 on success and hands back a
  * malloc'd body plus the status code and Content-Type. */
 int nsnet_fetch(const char *url, unsigned char **data, size_t *len, int *status,

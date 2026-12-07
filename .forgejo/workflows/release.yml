@@ -1,0 +1,101 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release, e.g. v0.6.0'
+        required: true
+        type: string
+
+jobs:
+  release:
+    name: Build and publish ISO
+    # Codeberg's hosted runner limits: 4 CPUs, 8 GiB, 10 minutes per job.
+    runs-on: codeberg-medium
+    timeout-minutes: 10
+    steps:
+      - name: Check out sources
+        uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential nasm clang lld python3 curl xorriso e2fsprogs \
+            mtools dosfstools
+
+      - name: Build ISO
+        run: make -j"$(nproc)"
+
+      - name: Create release and attach ISO
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          tag="${INPUT_TAG:-${FORGEJO_REF_NAME:-${GITHUB_REF_NAME:-}}}"
+          if [ -z "$tag" ]; then
+            tag=$(git describe --tags --exact-match)
+          fi
+          api="${FORGEJO_API_URL:-https://codeberg.org/api/v1}"
+          repo="${FORGEJO_REPOSITORY:-$GITHUB_REPOSITORY}"
+          token="${FORGEJO_TOKEN:-$GITHUB_TOKEN}"
+
+          file="zenku-${tag#v}-x86_64.iso"
+          cp build/os.iso "$file"
+          sum=$(sha256sum build/os.iso | awk '{print $1}')
+
+          # Use the annotated tag message as release notes when available.
+          body=$(git tag -l --format='%(contents)' "$tag" 2>/dev/null || true)
+          if [ -z "$body" ]; then
+            body="Automated release for Zenku $tag."
+          fi
+          body="$body
+
+          ISO: $file
+          sha256: $sum"
+
+          payload=$(python3 -c 'import json,sys
+          print(json.dumps({"tag_name": sys.argv[1], "name": "Zenku " + sys.argv[1], "body": sys.argv[2]}))' "$tag" "$body")
+
+          id=$(curl -sS -H "Authorization: token $token" \
+                 "$api/repos/$repo/releases/tags/$tag" 2>/dev/null |
+               python3 -c 'import json,sys
+          try:
+              print(json.load(sys.stdin).get("id", ""))
+          except Exception:
+              print("")' || true)
+
+          if [ -z "$id" ]; then
+            id=$(curl -sS -X POST -H "Authorization: token $token" \
+                     -H 'Content-Type: application/json' -d "$payload" \
+                     "$api/repos/$repo/releases" |
+                 python3 -c 'import json,sys
+          print(json.load(sys.stdin).get("id", ""))')
+          fi
+          if [ -z "$id" ]; then
+            echo "release creation failed for $tag" >&2
+            exit 1
+          fi
+
+          # Replace an ISO left over from an earlier attempt.
+          existing=$(curl -sS -H "Authorization: token $token" \
+                       "$api/repos/$repo/releases/$id/assets" |
+                     python3 -c 'import json,sys
+          print(" ".join(str(a["id"]) for a in json.load(sys.stdin) if a.get("name") == sys.argv[1]))' "$file")
+          for aid in $existing; do
+            curl -sS -X DELETE -H "Authorization: token $token" \
+                 "$api/repos/$repo/releases/$id/assets/$aid" >/dev/null
+          done
+
+          curl -sS -f -X POST -H "Authorization: token $token" \
+               -F "attachment=@$file" \
+               "$api/repos/$repo/releases/$id/assets?name=$file"
+          echo "published Zenku $tag with $file ($sum)"

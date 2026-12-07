@@ -85,7 +85,6 @@ USER_CURL_ELF    := $(BUILD)/user/curl.elf
 USER_INSTALL_BROWSER_ELF := $(BUILD)/user/install-browser.elf
 USER_TCPTEST_ELF := $(BUILD)/user/tcptest.elf
 USER_BROWSE_ELF := $(BUILD)/user/browse.elf
-USER_BROWSER_ELF := $(BUILD)/user/browser.elf
 USER_FPUTEST_ELF := $(BUILD)/user/fputest.elf
 USER_NSTEST_ELF := $(BUILD)/user/nstest.elf
 USER_NSRENDER_ELF := $(BUILD)/user/nsrender.elf
@@ -502,15 +501,6 @@ $(USER_BROWSE_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreuti
 	@mkdir -p $(dir $@)
 	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
 		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/coreutils/browse.o $(BUILD)/user/obj/user/browser/htmltext.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(USER_LIBC_OBJS)
-
-$(USER_BROWSER_ELF): $(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/layout.o $(BUILD)/user/obj/user/browser/domcss.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(NS_OBJS) $(USER_GUI_OBJS) user/user.ld $(USER_LIBC_OBJS)
-	@mkdir -p $(dir $@)
-	$(LD) -m elf_x86_64 -nostdlib -z max-page-size=4096 -T user/user.ld -o $@ \
-		$(BUILD)/user/obj/user/crt0.o $(BUILD)/user/obj/user/browser/browser.o $(BUILD)/user/obj/user/browser/layout.o $(BUILD)/user/obj/user/browser/domcss.o $(USER_NET_OBJS) $(BEARSSL_OBJS) $(NS_OBJS) $(USER_GUI_OBJS) $(USER_LIBC_OBJS)
-
-$(BUILD)/user/obj/user/browser/browser.o: user/browser/browser.c | $(BUILD)/dirs
-	@mkdir -p $(dir $@)
-	$(CC) $(USER_CFLAGS) $(NS_DOM_INC) -c -o $@ $<
 
 $(BUILD)/user/obj/user/browser/layout.o: user/browser/layout.c | $(BUILD)/dirs
 	@mkdir -p $(dir $@)
