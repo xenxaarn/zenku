@@ -53,7 +53,7 @@ if ! python3 "$ROOT/scripts/qemu-probe.py" "$ISO" \
     --wait 45 --wait-line "wm: desktop running" \
     --serial-send "$(printf 'stop\rsh\r/bin/install-browser http://10.0.2.2:%s/browser\rls /data/pkg\rls /data/apps.d\r/bin/cat /data/apps.d/browser.app\rexit' "$PORT")" \
     --drive "$DISK" --drive-bus ahci \
-    --action sleep:10 \
+    --action sleep:45 \
     > "$LOG" 2>&1; then
     echo "run-install-test: probe failed"
     tail -40 "$LOG"

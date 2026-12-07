@@ -24,6 +24,18 @@ void ext2_set_time_source(ext2_time_fn fn)
     g_time_fn = fn;
 }
 
+static uint32_t g_sb_second;
+
+/* The block bitmap and group descriptor change on every allocation, but
+ * rewriting them from disk each time multiplies the traffic of a sequential
+ * download by an order of magnitude. Keep the active group's bitmap in
+ * memory and flush it on group switch, every so often, and on sync. */
+#define BM_FLUSH_EVERY 256
+static uint8_t g_bm[4096];
+static uint32_t g_bm_group;
+static uint32_t g_bm_dirty;
+static bool g_bm_valid;
+
 static uint32_t now_seconds(void)
 {
     return g_time_fn ? g_time_fn() : 0;
@@ -138,6 +150,37 @@ static int write_super(struct ext2_fs *fs)
     return 0;
 }
 
+static int flush_bitmap(struct ext2_fs *fs)
+{
+    if (!g_bm_valid || g_bm_dirty == 0) {
+        return 0;
+    }
+    if (write_fs_block(fs, fs->groups[g_bm_group].block_bitmap, g_bm) != 0) {
+        return -EIO;
+    }
+    if (write_group_desc(fs, g_bm_group) != 0) {
+        return -EIO;
+    }
+    g_bm_dirty = 0;
+    return 0;
+}
+
+static int load_bitmap(struct ext2_fs *fs, uint32_t group)
+{
+    if (g_bm_valid && g_bm_group == group) {
+        return 0;
+    }
+    if (flush_bitmap(fs) != 0) {
+        return -EIO;
+    }
+    if (read_fs_block(fs, fs->groups[group].block_bitmap, g_bm) != 0) {
+        return -EIO;
+    }
+    g_bm_group = group;
+    g_bm_valid = true;
+    return 0;
+}
+
 static int alloc_block(struct ext2_fs *fs, uint32_t *out)
 {
     for (uint32_t g = 0; g < fs->group_count; g++) {
@@ -154,25 +197,23 @@ static int alloc_block(struct ext2_fs *fs, uint32_t *out)
         if (fs->groups[g].free_blocks_count == 0) {
             continue;
         }
-        if (read_fs_block(fs, fs->groups[g].block_bitmap, g_tmp[0]) != 0) {
+        if (load_bitmap(fs, g) != 0) {
             return -EIO;
         }
         for (bits = 0; bits < count; bits++) {
             uint8_t mask = (uint8_t)(1u << (bits % 8));
 
-            if (g_tmp[0][bits / 8] & mask) {
+            if (g_bm[bits / 8] & mask) {
                 continue;
             }
-            g_tmp[0][bits / 8] |= mask;
-            if (write_fs_block(fs, fs->groups[g].block_bitmap,
-                               g_tmp[0]) != 0) {
-                return -EIO;
+            g_bm[bits / 8] |= mask;
+            if (++g_bm_dirty >= BM_FLUSH_EVERY) {
+                if (flush_bitmap(fs) != 0) {
+                    return -EIO;
+                }
             }
             fs->groups[g].free_blocks_count--;
             fs->free_blocks_count--;
-            if (write_group_desc(fs, g) != 0) {
-                return -EIO;
-            }
             *out = first + bits;
             return 0;
         }
@@ -239,16 +280,14 @@ static int free_block(struct ext2_fs *fs, uint32_t block)
     if (g >= fs->group_count) {
         return -EINVAL;
     }
-    if (read_fs_block(fs, fs->groups[g].block_bitmap, g_tmp[0]) != 0) {
+    if (load_bitmap(fs, g) != 0) {
         return -EIO;
     }
-    g_tmp[0][bit / 8] &= (uint8_t)~(1u << (bit % 8));
-    if (write_fs_block(fs, fs->groups[g].block_bitmap, g_tmp[0]) != 0) {
-        return -EIO;
-    }
+    g_bm[bit / 8] &= (uint8_t)~(1u << (bit % 8));
+    g_bm_dirty++;
     fs->groups[g].free_blocks_count++;
     fs->free_blocks_count++;
-    return write_group_desc(fs, g);
+    return 0;
 }
 
 static int free_inode(struct ext2_fs *fs, uint32_t ino, bool dir)
@@ -415,7 +454,7 @@ static bool dir_is_empty(struct ext2_fs *fs, uint32_t dir_ino)
     return true;
 }
 
-static int alloc_and_zero(struct ext2_fs *fs, uint32_t *out)
+static int alloc_and_zero(struct ext2_fs *fs, uint32_t *out, bool zero)
 {
     uint32_t block;
     int rc = alloc_block(fs, &block);
@@ -423,10 +462,12 @@ static int alloc_and_zero(struct ext2_fs *fs, uint32_t *out)
     if (rc < 0) {
         return rc;
     }
-    memset(fs->data_buf, 0, fs->block_size);
-    if (write_fs_block(fs, block, fs->data_buf) != 0) {
-        free_block(fs, block);
-        return -EIO;
+    if (zero) {
+        memset(fs->data_buf, 0, fs->block_size);
+        if (write_fs_block(fs, block, fs->data_buf) != 0) {
+            free_block(fs, block);
+            return -EIO;
+        }
     }
     *out = block;
     return 0;
@@ -443,7 +484,7 @@ static int dir_append_block(struct ext2_fs *fs, struct ext2_inode *dir,
 
     if (logical < 12) {
         if (dir->block[logical] == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, true);
             if (rc < 0) {
                 return rc;
             }
@@ -456,7 +497,7 @@ static int dir_append_block(struct ext2_fs *fs, struct ext2_inode *dir,
     logical -= 12;
     if (logical < per) {
         if (dir->block[12] == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, true);
             if (rc < 0) {
                 return rc;
             }
@@ -467,7 +508,7 @@ static int dir_append_block(struct ext2_fs *fs, struct ext2_inode *dir,
             return -EIO;
         }
         if (get32(fs->ind_buf + logical * 4) == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, true);
             if (rc < 0) {
                 return rc;
             }
@@ -726,7 +767,8 @@ static void free_containers(struct ext2_fs *fs, struct ext2_inode *inode,
 }
 
 static int bmap_alloc(struct ext2_fs *fs, struct ext2_inode *inode,
-                      uint64_t logical, uint32_t *out, bool *allocated)
+                      uint64_t logical, uint32_t *out, bool *allocated,
+                      bool zero_data)
 {
     uint32_t per = fs->block_size / 4;
     uint32_t block;
@@ -736,7 +778,7 @@ static int bmap_alloc(struct ext2_fs *fs, struct ext2_inode *inode,
     *allocated = false;
     if (logical < 12) {
         if (inode->block[logical] == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, zero_data);
             if (rc < 0) {
                 return rc;
             }
@@ -750,7 +792,7 @@ static int bmap_alloc(struct ext2_fs *fs, struct ext2_inode *inode,
     logical -= 12;
     if (logical < per) {
         if (inode->block[12] == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, true);
             if (rc < 0) {
                 return rc;
             }
@@ -762,7 +804,7 @@ static int bmap_alloc(struct ext2_fs *fs, struct ext2_inode *inode,
         }
         ind = fs->ind_buf;
         if (get32(ind + logical * 4) == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, zero_data);
             if (rc < 0) {
                 return rc;
             }
@@ -782,7 +824,7 @@ static int bmap_alloc(struct ext2_fs *fs, struct ext2_inode *inode,
         uint32_t l2;
 
         if (inode->block[13] == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, true);
             if (rc < 0) {
                 return rc;
             }
@@ -795,7 +837,7 @@ static int bmap_alloc(struct ext2_fs *fs, struct ext2_inode *inode,
         }
         l2 = get32(fs->ind_buf + (logical / per) * 4);
         if (l2 == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, true);
             if (rc < 0) {
                 return rc;
             }
@@ -810,7 +852,7 @@ static int bmap_alloc(struct ext2_fs *fs, struct ext2_inode *inode,
             return -EIO;
         }
         if (get32(fs->ind_buf + (logical % per) * 4) == 0) {
-            rc = alloc_and_zero(fs, &block);
+            rc = alloc_and_zero(fs, &block, zero_data);
             if (rc < 0) {
                 return rc;
             }
@@ -843,6 +885,15 @@ int ext2_wsync(struct ext2_fs *fs)
     if (!fs || !fs->dev) {
         return -ENODEV;
     }
+    if (bdev_writable(fs->dev)) {
+        if (flush_bitmap(fs) != 0) {
+            return -EIO;
+        }
+        if (write_super(fs) != 0) {
+            return -EIO;
+        }
+        g_sb_second = now_seconds();
+    }
     return bdev_flush(fs->dev);
 }
 
@@ -872,36 +923,81 @@ int64_t ext2_wwrite(struct ext2_fs *fs, uint32_t ino, uint64_t offset,
         return -EINVAL;
     }
     size = ext2_inode_size(fs, &inode);
+    {
+        /* Sequential writes normally allocate consecutive blocks. Batch
+         * them into one device write so the block layer issues one command
+         * for the whole run instead of one per block. */
+        uint32_t ratio = fs->block_size / fs->dev_block_size;
+        uint32_t run_start = 0;
+        uint32_t run_blocks = 0;
+        uint64_t run_at = 0;
 
-    while (done < len) {
-        uint64_t pos = offset + done;
-        uint32_t block_off = (uint32_t)(pos % fs->block_size);
-        uint32_t chunk = fs->block_size - block_off;
-        uint32_t physical;
-        bool allocated;
+        while (done < len) {
+            uint64_t pos = offset + done;
+            uint32_t block_off = (uint32_t)(pos % fs->block_size);
+            uint32_t chunk = fs->block_size - block_off;
+            uint32_t physical;
+            bool allocated;
 
-        if (chunk > len - done) {
-            chunk = (uint32_t)(len - done);
+            if (chunk > len - done) {
+                chunk = (uint32_t)(len - done);
+            }
+            rc = bmap_alloc(fs, &inode, pos / fs->block_size, &physical,
+                            &allocated,
+                            !(block_off == 0 && chunk == fs->block_size));
+            if (rc < 0) {
+                break;
+            }
+            if (block_off == 0 && chunk == fs->block_size) {
+                /* Whole block overwritten: no read-modify-write needed. */
+                if (run_blocks > 0 && physical == run_start + run_blocks &&
+                    run_blocks < 64) {
+                    run_blocks++;
+                } else {
+                    if (run_blocks > 0 &&
+                        bdev_write(fs->dev,
+                                   (uint64_t)run_start * ratio,
+                                   src + run_at,
+                                   run_blocks * ratio) != 0) {
+                        rc = -EIO;
+                        break;
+                    }
+                    run_start = physical;
+                    run_at = done;
+                    run_blocks = 1;
+                }
+            } else {
+                if (run_blocks > 0) {
+                    if (bdev_write(fs->dev,
+                                   (uint64_t)run_start * ratio,
+                                   src + run_at,
+                                   run_blocks * ratio) != 0) {
+                        rc = -EIO;
+                        break;
+                    }
+                    run_blocks = 0;
+                }
+                if (read_fs_block(fs, physical, fs->data_buf) != 0) {
+                    rc = -EIO;
+                    break;
+                }
+                memcpy(fs->data_buf + block_off, src + done, chunk);
+                if (write_fs_block(fs, physical, fs->data_buf) != 0) {
+                    rc = -EIO;
+                    break;
+                }
+            }
+            done += chunk;
+            if (pos + chunk > size) {
+                size = pos + chunk;
+            }
+            (void)allocated;
         }
-        rc = bmap_alloc(fs, &inode, pos / fs->block_size, &physical,
-                        &allocated);
-        if (rc < 0) {
-            break;
-        }
-        if (read_fs_block(fs, physical, fs->data_buf) != 0) {
+        if (rc >= 0 && run_blocks > 0 &&
+            bdev_write(fs->dev, (uint64_t)run_start * ratio, src + run_at,
+                       run_blocks * ratio) != 0) {
             rc = -EIO;
-            break;
         }
-        memcpy(fs->data_buf + block_off, src + done, chunk);
-        if (write_fs_block(fs, physical, fs->data_buf) != 0) {
-            rc = -EIO;
-            break;
-        }
-        done += chunk;
-        if (pos + chunk > size) {
-            size = pos + chunk;
-        }
-        (void)allocated;
     }
 
     inode.size = (uint32_t)size;
@@ -911,10 +1007,19 @@ int64_t ext2_wwrite(struct ext2_fs *fs, uint32_t ino, uint64_t offset,
     if (write_inode(fs, ino, &inode) != 0) {
         return -EIO;
     }
-    if (write_super(fs) != 0) {
-        return -EIO;
+    /* Persist the free-block counters at most once a second. Syncing the
+     * superblock (and flushing the device) on every 2 KB write is what made
+     * large downloads crawl; an explicit sync still flushes everything. */
+    {
+        uint32_t now = now_seconds();
+
+        if (now != g_sb_second) {
+            g_sb_second = now;
+            if (write_super(fs) != 0) {
+                return -EIO;
+            }
+        }
     }
-    ext2_wsync(fs);
     return rc < 0 ? rc : (int64_t)done;
 }
 
@@ -1105,7 +1210,7 @@ int ext2_wmkdir(struct ext2_fs *fs, const char *path, uint16_t mode)
     if (rc < 0) {
         return rc;
     }
-    rc = alloc_and_zero(fs, &block);
+    rc = alloc_and_zero(fs, &block, true);
     if (rc < 0) {
         free_inode(fs, ino, true);
         return rc;

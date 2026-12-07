@@ -415,11 +415,14 @@ int net_udp_exchange(uint32_t src_ip, uint32_t dst_ip, uint16_t dst_port,
 {
     uint64_t deadline;
 
-    if (net_udp_send(src_ip, dst_ip, src_port, dst_port, req, req_len) != 0) {
-        return -EHOSTUNREACH;
-    }
+    /* Arm the reply filter before transmitting: net_udp_send() polls the NIC
+     * while resolving ARP, and a fast reply must not be dropped as unclaimed. */
     g_udp_reply_ready = false;
     g_udp_wait_port = src_port;
+    if (net_udp_send(src_ip, dst_ip, src_port, dst_port, req, req_len) != 0) {
+        g_udp_wait_port = 0;
+        return -EHOSTUNREACH;
+    }
     deadline = pit_ticks() + ((uint64_t)timeout_ms * pit_frequency()) / 1000;
     while (pit_ticks() < deadline) {
         net_poll();

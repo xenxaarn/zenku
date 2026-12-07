@@ -9,6 +9,40 @@
 #define DNS_TYPE_A 1
 #define DNS_CLASS_IN 1
 
+/* A tiny per-boot cache. Resolving through slirp can take seconds on the
+ * first lookup of a name, and installers resolve the same release host more
+ * than once (retries, then the browser). */
+#define DNS_CACHE_MAX 8
+struct dns_cache_entry {
+    char name[64];
+    uint32_t ip;
+};
+static struct dns_cache_entry g_dns_cache[DNS_CACHE_MAX];
+static int g_dns_cache_next;
+
+static uint32_t dns_cache_lookup(const char *name)
+{
+    for (int i = 0; i < DNS_CACHE_MAX; i++) {
+        if (g_dns_cache[i].name[0] &&
+            strcmp(g_dns_cache[i].name, name) == 0) {
+            return g_dns_cache[i].ip;
+        }
+    }
+    return 0;
+}
+
+static void dns_cache_store(const char *name, uint32_t ip)
+{
+    size_t len = strlen(name);
+
+    if (len == 0 || len >= sizeof(g_dns_cache[0].name) || ip == 0) {
+        return;
+    }
+    memcpy(g_dns_cache[g_dns_cache_next].name, name, len + 1);
+    g_dns_cache[g_dns_cache_next].ip = ip;
+    g_dns_cache_next = (g_dns_cache_next + 1) % DNS_CACHE_MAX;
+}
+
 static int skip_name(const uint8_t *p, uint16_t len, uint16_t off)
 {
     while (off < len) {
@@ -41,6 +75,14 @@ int net_dns_resolve(const char *name, uint32_t *ip_out)
 
     if (!ip_out || !name || !*name) {
         return -EINVAL;
+    }
+    {
+        uint32_t cached = dns_cache_lookup(name);
+
+        if (cached) {
+            *ip_out = cached;
+            return 0;
+        }
     }
     if (server == 0) {
         server = net_ip_from_str("10.0.2.3");
@@ -77,9 +119,19 @@ int net_dns_resolve(const char *name, uint32_t *ip_out)
     query[qlen++] = 0;
     query[qlen++] = DNS_CLASS_IN;
 
-    if (net_udp_exchange(net_local_ip(), server, DNS_PORT, src_port, query,
-                         qlen, reply, sizeof(reply), &rlen, 3000, NULL) != 0) {
-        return -ETIMEDOUT;
+    {
+        int ok = 0;
+
+        /* slirp answers occasionally arrive several seconds late; a second
+         * attempt normally hits its cache and returns at once. */
+        for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+            ok = net_udp_exchange(net_local_ip(), server, DNS_PORT, src_port,
+                                  query, qlen, reply, sizeof(reply), &rlen,
+                                  8000, NULL) == 0;
+        }
+        if (!ok) {
+            return -ETIMEDOUT;
+        }
     }
     if (rlen < 12) {
         return -EIO;
@@ -112,6 +164,7 @@ int net_dns_resolve(const char *name, uint32_t *ip_out)
         off = (uint16_t)(off + 10);
         if (type == DNS_TYPE_A && rdlen == 4 && off + 4 <= rlen) {
             memcpy(ip_out, reply + off, 4);
+            dns_cache_store(name, *ip_out);
             return 0;
         }
         off = (uint16_t)(off + rdlen);

@@ -137,20 +137,33 @@ static int copy_file(const char *src_path, const char *dst_path)
 
 static int download_wad(const char *url)
 {
-    struct fetch *f;
-    char buf[8192];
+    struct fetch *f = NULL;
+    static char buf[32768];
     long total = 0;
     long n;
     int fd;
+    int attempt;
 
     fd = (int)sys_open(DOOM_WAD, O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) {
         printf("install-doom: %s is not writable (%d)\n", DOOM_WAD, fd);
         return 1;
     }
-    f = fetch_open(url);
+    for (attempt = 0; attempt < 2; attempt++) {
+        f = fetch_open(url);
+        if (f) {
+            break;
+        }
+        if (attempt == 0) {
+            printf("install-doom: network error (%s); retrying\n",
+                   fetch_strerror(fetch_last_error()));
+        }
+    }
     if (!f) {
-        printf("install-doom: cannot open %s\n", url);
+        int err = fetch_last_error();
+
+        printf("install-doom: cannot open %s (%s, %d)\n", url,
+               fetch_strerror(err), err);
         sys_close(fd);
         return 1;
     }
@@ -168,7 +181,8 @@ static int download_wad(const char *url)
         total += n;
     }
     if (n < 0) {
-        printf("install-doom: download failed\n");
+        printf("install-doom: download failed (%s, %d) at %ld bytes\n",
+               fetch_strerror(fetch_last_error()), fetch_last_error(), total);
         sys_close(fd);
         fetch_close(f);
         sys_unlink(DOOM_WAD);

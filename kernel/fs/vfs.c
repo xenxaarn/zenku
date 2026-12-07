@@ -725,6 +725,11 @@ int fd_close(int fd)
         shm_unref(slot->shm);
     } else if (slot->kind == FD_PTY) {
         pty_release(slot->pty, slot->pty_master);
+    } else if (slot->kind == FD_EXT2 && slot->writable && slot->fs) {
+        /* Allocation bookkeeping is cached during writes; push it out when
+         * the file is closed so a reboot cannot see free blocks that are
+         * still in use. */
+        (void)ext2_wsync(slot->fs);
     }
     memset(slot, 0, sizeof(*slot));
     return 0;

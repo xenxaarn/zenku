@@ -105,14 +105,14 @@ static int identify(struct pata_drive *d, uint16_t *words)
     return 0;
 }
 
-static int command_read(struct pata_drive *d, uint64_t lba)
+static int command_read(struct pata_drive *d, uint64_t lba, uint32_t count)
 {
     if (d->lba48) {
         outb((uint16_t)(d->ch.io + 2), 0);
         outb((uint16_t)(d->ch.io + 3), (uint8_t)(lba >> 24));
         outb((uint16_t)(d->ch.io + 4), (uint8_t)(lba >> 32));
         outb((uint16_t)(d->ch.io + 5), (uint8_t)(lba >> 40));
-        outb((uint16_t)(d->ch.io + 2), 1);
+        outb((uint16_t)(d->ch.io + 2), (uint8_t)count);
         outb((uint16_t)(d->ch.io + 3), (uint8_t)lba);
         outb((uint16_t)(d->ch.io + 4), (uint8_t)(lba >> 8));
         outb((uint16_t)(d->ch.io + 5), (uint8_t)(lba >> 16));
@@ -120,7 +120,7 @@ static int command_read(struct pata_drive *d, uint64_t lba)
         outb((uint16_t)(d->ch.io + 7), 0x24);
     } else {
         select_drive(d, (uint8_t)((lba >> 24) & 0x0F));
-        outb((uint16_t)(d->ch.io + 2), 1);
+        outb((uint16_t)(d->ch.io + 2), (uint8_t)count);
         outb((uint16_t)(d->ch.io + 3), (uint8_t)lba);
         outb((uint16_t)(d->ch.io + 4), (uint8_t)(lba >> 8));
         outb((uint16_t)(d->ch.io + 5), (uint8_t)(lba >> 16));
@@ -129,35 +129,68 @@ static int command_read(struct pata_drive *d, uint64_t lba)
     return 0;
 }
 
+static int command_write(struct pata_drive *d, uint64_t lba, uint32_t count)
+{
+    if (d->lba48) {
+        outb((uint16_t)(d->ch.io + 2), 0);
+        outb((uint16_t)(d->ch.io + 3), (uint8_t)(lba >> 24));
+        outb((uint16_t)(d->ch.io + 4), (uint8_t)(lba >> 32));
+        outb((uint16_t)(d->ch.io + 5), (uint8_t)(lba >> 40));
+        outb((uint16_t)(d->ch.io + 2), (uint8_t)count);
+        outb((uint16_t)(d->ch.io + 3), (uint8_t)lba);
+        outb((uint16_t)(d->ch.io + 4), (uint8_t)(lba >> 8));
+        outb((uint16_t)(d->ch.io + 5), (uint8_t)(lba >> 16));
+        select_drive(d, 0x40);
+        outb((uint16_t)(d->ch.io + 7), 0x34);
+    } else {
+        select_drive(d, (uint8_t)((lba >> 24) & 0x0F));
+        outb((uint16_t)(d->ch.io + 2), (uint8_t)count);
+        outb((uint16_t)(d->ch.io + 3), (uint8_t)lba);
+        outb((uint16_t)(d->ch.io + 4), (uint8_t)(lba >> 8));
+        outb((uint16_t)(d->ch.io + 5), (uint8_t)(lba >> 16));
+        outb((uint16_t)(d->ch.io + 7), 0x30);
+    }
+    return 0;
+}
+
+/* Both transfers issue one ATA command per run of up to 255 sectors. A
+ * command per single sector costs a full device round trip, which dominated
+ * large writes; a run amortizes that over the whole PIO burst. */
 static int drive_read(struct bdev *dev, uint64_t block, void *buf,
                       uint32_t count)
 {
     struct pata_drive *d = dev->ctx;
     uint16_t *dst = buf;
 
-    for (uint32_t n = 0; n < count; n++) {
+    while (count > 0) {
+        uint32_t n = count > 255 ? 255 : count;
         int ok = 0;
 
-        /* Another interrupt may have left the drive mid-command; program the
-         * registers only when it is idle, and retry a sector that errors. */
         for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+            int good = 1;
+
             if (wait_not_busy(d) != 0) {
                 continue;
             }
-            command_read(d, block + n);
-            if (wait_drq(d) != 0) {
-                continue;
+            command_read(d, block, n);
+            for (uint32_t i = 0; i < n; i++) {
+                delay_400ns(d);
+                if (wait_drq(d) != 0) {
+                    good = 0;
+                    break;
+                }
+                insw(d->ch.io, dst + i * 256, 256);
             }
-            for (int i = 0; i < 256; i++) {
-                dst[n * 256 + i] = inw(d->ch.io);
-            }
-            if (wait_not_busy(d) == 0) {
+            if (good && wait_not_busy(d) == 0) {
                 ok = 1;
             }
         }
         if (!ok) {
             return -EIO;
         }
+        dst += (uint32_t)n * 256;
+        block += n;
+        count -= n;
     }
     return 0;
 }
@@ -168,46 +201,38 @@ static int drive_write(struct bdev *dev, uint64_t block, const void *buf,
     struct pata_drive *d = dev->ctx;
     const uint16_t *src = buf;
 
-    for (uint32_t n = 0; n < count; n++) {
+    while (count > 0) {
+        uint32_t n = count > 255 ? 255 : count;
         int ok = 0;
 
         for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+            int good = 1;
+
             if (wait_not_busy(d) != 0) {
                 continue;
             }
-            if (d->lba48) {
-                outb((uint16_t)(d->ch.io + 2), 0);
-                outb((uint16_t)(d->ch.io + 3), (uint8_t)((block + n) >> 24));
-                outb((uint16_t)(d->ch.io + 4), (uint8_t)((block + n) >> 32));
-                outb((uint16_t)(d->ch.io + 5), (uint8_t)((block + n) >> 40));
-                outb((uint16_t)(d->ch.io + 2), 1);
-                outb((uint16_t)(d->ch.io + 3), (uint8_t)(block + n));
-                outb((uint16_t)(d->ch.io + 4), (uint8_t)((block + n) >> 8));
-                outb((uint16_t)(d->ch.io + 5), (uint8_t)((block + n) >> 16));
-                select_drive(d, 0x40);
-                outb((uint16_t)(d->ch.io + 7), 0x34);
-            } else {
-                select_drive(d, (uint8_t)(((block + n) >> 24) & 0x0F));
-                outb((uint16_t)(d->ch.io + 2), 1);
-                outb((uint16_t)(d->ch.io + 3), (uint8_t)(block + n));
-                outb((uint16_t)(d->ch.io + 4), (uint8_t)((block + n) >> 8));
-                outb((uint16_t)(d->ch.io + 5), (uint8_t)((block + n) >> 16));
-                outb((uint16_t)(d->ch.io + 7), 0x30);
+            command_write(d, block, n);
+            for (uint32_t i = 0; i < n; i++) {
+                delay_400ns(d);
+                if (wait_drq(d) != 0) {
+                    good = 0;
+                    break;
+                }
+                outsw(d->ch.io, src + i * 256, 256);
             }
-            if (wait_drq(d) != 0) {
-                continue;
-            }
-            for (int i = 0; i < 256; i++) {
-                outw(d->ch.io, src[n * 256 + i]);
-            }
-            delay_400ns(d);
-            if (wait_not_busy(d) == 0) {
-                ok = 1;
+            if (good) {
+                delay_400ns(d);
+                if (wait_not_busy(d) == 0) {
+                    ok = 1;
+                }
             }
         }
         if (!ok) {
             return -EIO;
         }
+        src += (uint32_t)n * 256;
+        block += n;
+        count -= n;
     }
     return 0;
 }

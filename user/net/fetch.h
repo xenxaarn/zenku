@@ -33,6 +33,10 @@ int fetch_status(struct fetch *f);
 /* The last error (a negative errno or a fetch error code), or 0. */
 int fetch_error(struct fetch *f);
 
+/* The error behind the most recent failure of fetch_open(), which returns no
+ * handle to interrogate. */
+int fetch_last_error(void);
+
 /* A human-readable description of a fetch error. */
 const char *fetch_strerror(int err);
 

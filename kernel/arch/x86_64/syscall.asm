@@ -48,6 +48,11 @@ syscall_entry:
     push r15
 
     mov rdi, rsp
+    ; Long syscalls (disk, network, pipes) must not run with interrupts
+    ; masked: the timer would pile up and then flood the guest as one huge
+    ; tick burst, wrecking every tick-based timeout. The frame is complete,
+    ; so a timer IRQ here is safe (it sees kernel CS and never reschedules).
+    sti
     call syscall_dispatch
 
     pop r15

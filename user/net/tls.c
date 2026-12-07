@@ -11,6 +11,8 @@
  * record, so BR_SSL_BUFSIZE_BIDI is the required size in full-duplex mode. */
 #define TLS_IOBUF_SIZE BR_SSL_BUFSIZE_BIDI
 
+static int g_last_error;
+
 struct tls_conn {
     int fd;
     br_ssl_client_context cc;
@@ -123,24 +125,31 @@ struct tls_conn *tls_connect(const char *host, unsigned short port)
     unsigned char seed[64];
     long rc;
 
+    g_last_error = 0;
     if (!host) {
         return NULL;
     }
     conn = (struct tls_conn *)calloc(1, sizeof(*conn));
     if (!conn) {
+        g_last_error = -ENOMEM;
         return NULL;
     }
     conn->fd = -1;
 
-    if (resolve_host(host, &ip) != 0) {
-        conn->last_error = -EHOSTUNREACH;
-        free(conn);
-        return NULL;
-    }
+    {
+        int rc = resolve_host(host, &ip);
 
+        if (rc != 0) {
+            conn->last_error = rc;
+            g_last_error = conn->last_error;
+            free(conn);
+            return NULL;
+        }
+    }
     conn->fd = (int)sys_socket(AF_INET, SOCK_STREAM, 0);
     if (conn->fd < 0) {
         conn->last_error = (int)conn->fd;
+        g_last_error = conn->last_error;
         free(conn);
         return NULL;
     }
@@ -153,6 +162,7 @@ struct tls_conn *tls_connect(const char *host, unsigned short port)
     rc = sys_connect(conn->fd, &sa);
     if (rc < 0) {
         conn->last_error = (int)rc;
+        g_last_error = conn->last_error;
         sys_close(conn->fd);
         free(conn);
         return NULL;
@@ -186,7 +196,15 @@ long tls_read(struct tls_conn *conn, void *buf, size_t len)
     }
     r = br_sslio_read(&conn->ioc, buf, len);
     if (r < 0) {
-        conn->last_error = br_ssl_engine_last_error(&conn->cc.eng);
+        int err = br_ssl_engine_last_error(&conn->cc.eng);
+
+        /* Servers routinely close an HTTP/1.0 connection without a
+         * close_notify alert. BearSSL reports that as an IO error, but for a
+         * body stream it is an ordinary end of file. */
+        if (tls_error_is_eof(err)) {
+            return 0;
+        }
+        conn->last_error = err;
         return -1;
     }
     return r;
@@ -214,12 +232,20 @@ void tls_close(struct tls_conn *conn)
         br_sslio_close(&conn->ioc);
         sys_close(conn->fd);
     }
+    if (conn->last_error) {
+        g_last_error = conn->last_error;
+    }
     free(conn);
 }
 
 int tls_error(struct tls_conn *conn)
 {
     return conn ? conn->last_error : 0;
+}
+
+int tls_last_error(void)
+{
+    return g_last_error;
 }
 
 int tls_error_is_eof(int err)

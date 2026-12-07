@@ -14,6 +14,9 @@
 #define FETCH_BUF 4096
 #define FETCH_MAX_REDIRECTS 5
 
+/* Set by the most recent fetch_open() failure so callers can report why. */
+static int g_last_error;
+
 enum body_mode {
     BODY_EOF,
     BODY_LENGTH,
@@ -182,6 +185,14 @@ static long raw_read(struct fetch *f, void *buf, size_t len)
             continue;
         }
         if (r < 0) {
+            printf("fetch: read error after body\n");
+            if (f->tls) {
+                int te = tls_error(f->conn);
+
+                if (te) {
+                    g_last_error = te;
+                }
+            }
             return -1;
         }
         return r; /* 0 means end of stream */
@@ -357,7 +368,8 @@ static struct fetch *connect_one(const struct url *u, const char *url_text)
     if (u->tls) {
         f->conn = tls_connect(u->host, (unsigned short)u->port);
         if (!f->conn) {
-            f->err = FETCH_ERR_PROTOCOL;
+            f->err = tls_last_error();
+            g_last_error = f->err ? f->err : FETCH_ERR_PROTOCOL;
             fetch_close(f);
             return NULL;
         }
@@ -367,12 +379,14 @@ static struct fetch *connect_one(const struct url *u, const char *url_text)
 
         if (resolve_host(u->host, &ip) != 0) {
             f->err = -EHOSTUNREACH;
+            g_last_error = f->err;
             fetch_close(f);
             return NULL;
         }
         f->fd = (int)sys_socket(AF_INET, SOCK_STREAM, 0);
         if (f->fd < 0) {
             f->err = (int)f->fd;
+            g_last_error = f->err;
             fetch_close(f);
             return NULL;
         }
@@ -381,10 +395,15 @@ static struct fetch *connect_one(const struct url *u, const char *url_text)
         sa.sin_port = (unsigned short)(((u->port & 0xFF) << 8) |
                                        ((u->port >> 8) & 0xFF));
         sa.sin_addr = ip;
-        if (sys_connect(f->fd, &sa) < 0) {
-            f->err = -EHOSTUNREACH;
-            fetch_close(f);
-            return NULL;
+        {
+            long cr = sys_connect(f->fd, &sa);
+
+            if (cr < 0) {
+                f->err = (int)cr;
+                g_last_error = f->err;
+                fetch_close(f);
+                return NULL;
+            }
         }
     }
 
@@ -400,13 +419,25 @@ static struct fetch *connect_one(const struct url *u, const char *url_text)
                          u->path, u->host);
 
         if (raw_write(f, req, (size_t)n) != 0) {
-            f->err = FETCH_ERR_PROTOCOL;
+            if (!g_last_error) {
+                g_last_error = f->conn ? tls_error(f->conn) : FETCH_ERR_PROTOCOL;
+            }
+            if (!g_last_error) {
+                g_last_error = FETCH_ERR_PROTOCOL;
+            }
+            f->err = g_last_error;
             fetch_close(f);
             return NULL;
         }
     }
     if (read_response(f) != 0) {
-        f->err = FETCH_ERR_PROTOCOL;
+        if (!g_last_error) {
+            g_last_error = f->conn ? tls_error(f->conn) : FETCH_ERR_PROTOCOL;
+        }
+        if (!g_last_error) {
+            g_last_error = FETCH_ERR_PROTOCOL;
+        }
+        f->err = g_last_error;
         fetch_close(f);
         return NULL;
     }
@@ -424,6 +455,7 @@ struct fetch *fetch_open(const char *url)
     }
     strncpy(current, url, sizeof(current) - 1);
     current[sizeof(current) - 1] = '\0';
+    g_last_error = 0;
 
     for (int hop = 0; hop <= FETCH_MAX_REDIRECTS; hop++) {
         struct url u;
@@ -453,8 +485,10 @@ struct fetch *fetch_open(const char *url)
         return f;
     }
     /* Nothing open: report through a fresh handle is impossible, so callers
-     * see NULL and a generic message via fetch_strerror of the last error. */
-    (void)last_err;
+     * see NULL and can query fetch_last_error(). */
+    if (!g_last_error) {
+        g_last_error = last_err;
+    }
     return NULL;
 }
 
@@ -545,10 +579,27 @@ long fetch_read(struct fetch *f, void *dst, size_t len)
     if (f->err) {
         return -1;
     }
+    if (f->mode == BODY_CHUNKED) {
+        /* Chunked framing lives in f->buf too, so it must parse the buffer
+         * itself rather than take the raw shortcut below. */
+        return chunked_read(f, dst, len);
+    }
     if (f->buf_pos < f->buf_len) {
         size_t avail = (size_t)(f->buf_len - f->buf_pos);
         size_t n = avail < len ? avail : len;
 
+        /* Bytes left over from header parsing are part of the body; they
+         * must count against Content-Length or the stream looks truncated
+         * at the end (even though every byte arrived). */
+        if (f->mode == BODY_LENGTH) {
+            if (f->remaining == 0) {
+                return 0;
+            }
+            if (n > f->remaining) {
+                n = (size_t)f->remaining;
+            }
+            f->remaining -= (unsigned long)n;
+        }
         memcpy(dst, f->buf + f->buf_pos, n);
         f->buf_pos += (int)n;
         return (long)n;
@@ -567,14 +618,16 @@ long fetch_read(struct fetch *f, void *dst, size_t len)
             return -1;
         }
         if (r == 0) {
-            f->remaining = 0;
+            if (f->remaining > 0) {
+                /* The peer closed before sending the promised body. */
+                f->err = FETCH_ERR_PROTOCOL;
+                g_last_error = f->err;
+                return -1;
+            }
             return 0;
         }
         f->remaining -= (unsigned long)r;
         return r;
-    }
-    if (f->mode == BODY_CHUNKED) {
-        return chunked_read(f, dst, len);
     }
     {
         long r = raw_read(f, dst, len);
@@ -605,6 +658,11 @@ int fetch_status(struct fetch *f)
 int fetch_error(struct fetch *f)
 {
     return f ? f->err : FETCH_ERR_BAD_URL;
+}
+
+int fetch_last_error(void)
+{
+    return g_last_error;
 }
 
 const char *fetch_strerror(int err)

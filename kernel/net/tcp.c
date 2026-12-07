@@ -1,13 +1,16 @@
 #include <tcp.h>
 #include <compiler.h>
 #include <errno.h>
+#include <io.h>
 #include <kio.h>
 #include <pit.h>
 #include <string.h>
 #include <types.h>
 
 #define TCP_MAX_CONNS 16
-#define TCP_RXBUF 16384
+/* The advertised window is 16 bits (no window scaling), so the buffer
+ * cannot be 65536: that would truncate to a zero window when empty. */
+#define TCP_RXBUF 65535
 #define TCP_TXBUF 16384
 #define TCP_MSS 1460
 #define TCP_RTO_TICKS 30 /* 300 ms at 100 Hz */
@@ -270,7 +273,8 @@ static void tcp_output(struct tcp_conn *c)
 
 static int tcp_wait_state(struct tcp_conn *c, uint8_t want, uint64_t timeout_ms)
 {
-    uint64_t deadline = pit_ticks() +
+    uint64_t start = pit_ticks();
+    uint64_t deadline = start +
                         ((uint64_t)timeout_ms * pit_frequency()) / 1000;
 
     while (pit_ticks() < deadline) {
@@ -279,7 +283,10 @@ static int tcp_wait_state(struct tcp_conn *c, uint8_t want, uint64_t timeout_ms)
             return 0;
         }
         if (c->state == TCP_CLOSED) {
-            return -ECONNREFUSED;
+            /* Retry exhaustion closes the connection; only a peer RST is a
+             * genuine refusal. */
+            return c->retries > TCP_MAX_RETRIES ? -ETIMEDOUT
+                                                : -ECONNREFUSED;
         }
         __asm__ volatile("sti; hlt");
     }
@@ -373,6 +380,7 @@ int tcp_send(struct tcp_conn *c, const void *buf, size_t len)
 {
     size_t space;
     size_t n;
+    uint64_t f;
 
     if (!c) {
         return -EINVAL;
@@ -380,25 +388,31 @@ int tcp_send(struct tcp_conn *c, const void *buf, size_t len)
     if (c->state != TCP_ESTABLISHED && c->state != TCP_CLOSE_WAIT) {
         return -EPIPE;
     }
+    f = irq_save();
     space = TCP_TXBUF - c->tx_len;
     n = len < space ? len : space;
     if (n == 0) {
+        irq_restore(f);
         return -EAGAIN;
     }
     memcpy(c->tx + c->tx_len, buf, n);
     c->tx_len += (uint32_t)n;
     tcp_output(c);
+    irq_restore(f);
     return (int)n;
 }
 
 int64_t tcp_recv(struct tcp_conn *c, void *buf, size_t len)
 {
     size_t n;
+    uint64_t f;
 
     if (!c) {
         return -EINVAL;
     }
+    f = irq_save();
     if (c->rx_len == 0) {
+        irq_restore(f);
         return c->rx_eof ? 0 : -EAGAIN;
     }
     n = len < c->rx_len ? len : c->rx_len;
@@ -407,16 +421,23 @@ int64_t tcp_recv(struct tcp_conn *c, void *buf, size_t len)
         memmove(c->rx, c->rx + n, c->rx_len - n);
     }
     c->rx_len -= (uint32_t)n;
-    /* The receive window opened; let the peer know. */
+    /* The receive window opened; let the peer know. This must stay inside
+     * the IRQ-excluded region: the timer ISR sends ACKs too and the e1000
+     * transmit ring is not safe for two interleaved senders (a garbled
+     * segment can make the peer reset the connection). */
     (void)tcp_send_segment(c, c->snd_nxt, NULL, 0, TCP_ACK);
+    irq_restore(f);
     return (int64_t)n;
 }
 
 int tcp_close(struct tcp_conn *c)
 {
+    uint64_t f;
+
     if (!c) {
         return -EINVAL;
     }
+    f = irq_save();
     if (c->state == TCP_ESTABLISHED || c->state == TCP_CLOSE_WAIT ||
         c->state == TCP_SYN_RECEIVED) {
         uint32_t seq = c->snd_nxt;
@@ -433,6 +454,7 @@ int tcp_close(struct tcp_conn *c)
     } else {
         c->state = TCP_CLOSED;
     }
+    irq_restore(f);
     return 0;
 }
 
@@ -572,24 +594,36 @@ void tcp_input(const struct ip_hdr *ip, const uint8_t *seg, uint16_t len)
     if (dlen > 0 && c->state != TCP_CLOSED) {
         if (seq == c->rcv_nxt) {
             uint16_t space = (uint16_t)(TCP_RXBUF - c->rx_len);
-            uint16_t copy = dlen > space ? space : dlen;
 
-            memcpy(c->rx + c->rx_len, seg + hlen, copy);
-            c->rx_len += copy;
-            c->rcv_nxt += dlen;
+            if (dlen <= space) {
+                memcpy(c->rx + c->rx_len, seg + hlen, dlen);
+                c->rx_len += dlen;
+                c->rcv_nxt += dlen;
+            }
+            /* If the segment does not fit, keep rcv_nxt where it is and let
+             * the ACK below advertise the current window. Consuming only
+             * part of a segment while acknowledging all of it silently
+             * corrupts the stream (TLS then fails with a bad MAC). */
         }
         (void)tcp_send_segment(c, c->snd_nxt, NULL, 0, TCP_ACK);
     }
 
     if ((flags & TCP_FIN) && c->state != TCP_CLOSED) {
-        c->rcv_nxt = seq + dlen + 1;
-        c->rx_eof = true;
-        (void)tcp_send_segment(c, c->snd_nxt, NULL, 0, TCP_ACK);
-        if (c->state == TCP_ESTABLISHED) {
-            c->state = TCP_CLOSE_WAIT;
-        } else if (c->state == TCP_FIN_WAIT_1 ||
-                   c->state == TCP_FIN_WAIT_2) {
-            c->state = TCP_TIME_WAIT;
+        if (seq + dlen == c->rcv_nxt) {
+            c->rcv_nxt = seq + dlen + 1;
+            c->rx_eof = true;
+            (void)tcp_send_segment(c, c->snd_nxt, NULL, 0, TCP_ACK);
+            if (c->state == TCP_ESTABLISHED) {
+                c->state = TCP_CLOSE_WAIT;
+            } else if (c->state == TCP_FIN_WAIT_1 ||
+                       c->state == TCP_FIN_WAIT_2) {
+                c->state = TCP_TIME_WAIT;
+            }
+        } else {
+            /* Out-of-order FIN: earlier data is still missing. Keep
+             * rcv_nxt where it is so those bytes can be retransmitted;
+             * accepting this FIN would silently truncate the stream. */
+            (void)tcp_send_segment(c, c->snd_nxt, NULL, 0, TCP_ACK);
         }
     }
 

@@ -31,6 +31,9 @@ void tls_close(struct tls_conn *conn);
 /* The last failure seen on this connection (a BearSSL error code), or 0. */
 int tls_error(struct tls_conn *conn);
 
+/* The error behind the most recent failed tls_connect(). */
+int tls_last_error(void);
+
 /* A short human-readable description of a BearSSL error code. */
 const char *tls_strerror(int err);
 

@@ -39,6 +39,25 @@ static inline uint32_t inl(uint16_t port)
     return value;
 }
 
+/* Wide transfers must use the string variants: `rep insw`/`rep outsw` are
+ * a single PIO transaction, while 256 separate inw/outw instructions are 256
+ * VM exits and make sector I/O orders of magnitude slower. */
+static inline void insw(uint16_t port, void *buf, uint32_t count)
+{
+    __asm__ volatile("rep insw"
+                     : "+D"(buf), "+c"(count)
+                     : "d"(port)
+                     : "memory");
+}
+
+static inline void outsw(uint16_t port, const void *buf, uint32_t count)
+{
+    __asm__ volatile("rep outsw"
+                     : "+S"(buf), "+c"(count)
+                     : "d"(port)
+                     : "memory");
+}
+
 static inline void io_wait(void)
 {
     outb(0x80, 0);
@@ -47,6 +66,25 @@ static inline void io_wait(void)
 static inline void irq_disable(void)
 {
     __asm__ volatile("cli" : : : "memory");
+}
+
+/* Save the interrupt flag and mask IRQs; pass the result to irq_restore.
+ * Needed around data structures shared with the timer-driven network poll:
+ * syscalls run with interrupts enabled now, so both contexts can otherwise
+ * mutate the same socket buffers. */
+static inline uint64_t irq_save(void)
+{
+    uint64_t flags;
+
+    __asm__ volatile("pushfq; pop %0; cli" : "=r"(flags) : : "memory");
+    return flags;
+}
+
+static inline void irq_restore(uint64_t flags)
+{
+    if (flags & 0x200) {
+        __asm__ volatile("sti" : : : "memory");
+    }
 }
 
 static inline void irq_enable(void)
